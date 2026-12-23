@@ -19,8 +19,33 @@ export interface DesktopBrowserOpenRequest {
 /** Storage selected by the human in the desktop browser toolbar. */
 export type DesktopBrowserProfile = 'personal' | 'workspace' | 'temporary'
 
+/** Only the primary renderer may grant, resolve or revoke access. No state is persisted. */
+export type DesktopBrowserControl =
+  | { kind: 'share'; origin: string; session: string; route: string }
+  | { kind: 'stop' }
+  | { kind: 'resolve'; requestId: string; allow: boolean }
+
+/** Coordinates are fractions of the guest viewport, never screen coordinates. */
+export interface BrowserAgentBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Events reflect activity in the actual page. Never include a screenshot or a DOM snapshot here. */
+export interface DesktopBrowserAgentState {
+  phase: 'off' | 'ready' | 'review' | 'active'
+  origin?: string
+  review?: { id: string; detail: string; box?: BrowserAgentBox }
+  motion?: { id: string; action: string; box?: BrowserAgentBox }
+  note?: string
+}
+
 /** Origin-scoped operations; no Electron objects or arbitrary IPC cross this interface. */
 export interface DesktopBrowserBridge {
+  control?(lease: DesktopBrowserLeaseId, decision: DesktopBrowserControl): Promise<boolean>
+  onAgentState?(lease: DesktopBrowserLeaseId, listener: (state: DesktopBrowserAgentState) => void): () => void
   /** @param workspace - resolved storage account. @returns one approved guest reservation. */
   acquire(workspace: string, profile?: DesktopBrowserProfile): Promise<DesktopBrowserReservation>
   /** @param lease - the caller's reservation. @returns after its guest has been destroyed. */

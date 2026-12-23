@@ -460,6 +460,11 @@ export function createRunCodeTransport(
         }
         callSignal.addEventListener('abort', onOuterAbort, { once: true })
 
+        // Providers can reuse the same root call ID in later model steps. Local
+        // dispatch IDs must stay unique across the entire replayable event log.
+        // Capture the offset once so sibling bindings share the same namespace.
+        const offset = exec.agent?.session.seq
+        const dispatchPrefix = offset ? `${exec.callId}:at:${offset}` : String(exec.callId)
         let toolCallAttempts = 0
         let maxSubCalls: number
         // Serialize preparation and commit in submission order. Only dispatch may overlap. Recheck
@@ -574,7 +579,7 @@ export function createRunCodeTransport(
         const runBinding = (schema: ToolSchema) => async (rawArgs: unknown): Promise<PtcJsonValue> => {
           const { name } = schema
           // FIXME: Let image-producing tools declare their program result adaptation.
-          const usesProgramImage = name === 'read_image' || name === 'cua'
+          const usesProgramImage = name === 'read_image' || name === 'cua' || name === 'browser_tab'
           if (runOver()) {
             throw new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${name} not dispatched`)
           }
@@ -586,7 +591,7 @@ export function createRunCodeTransport(
             throw error
           }
           const normalized = jsonNormalizeArgs(rawArgs)
-          const subCallId = brandString<ToolCallId>(`${String(exec.callId)}:ptc:${n}`)
+          const subCallId = brandString<ToolCallId>(`${dispatchPrefix}:ptc:${n}`)
           // The host tool that committed a workspace switch can still report its result.
           // Caller cancellation, a mode change, reset, or registry disposal can still stop it.
           const controller = new AbortController()

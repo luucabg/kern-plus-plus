@@ -14,6 +14,7 @@ import type { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-web'
 import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
+import { applyBrowserTab } from './browser-tab.ts'
 import { applyWebFetchTool } from './fetch.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
@@ -105,4 +106,5 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
   if (resolved.fetch) fetchTools = applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
+  if (resolved.fetch) applyBrowserTab(ctx)
 }

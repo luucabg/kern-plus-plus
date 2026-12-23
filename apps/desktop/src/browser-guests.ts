@@ -4,6 +4,13 @@ import { app, session, type BrowserWindow, type Session, type WebContents } from
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 
+/** Narrow main-process capability. Guest lifetime management has no access to host IPC. */
+interface GuestAgent {
+  control(owner: WebContents, guest: WebContents, lease: DesktopBrowserLeaseId, decision: unknown): boolean
+  revoke(lease: DesktopBrowserLeaseId): void
+  navigate(lease: DesktopBrowserLeaseId, url: string): void
+}
+
 interface GuestLease {
   readonly owner: WebContents
   readonly partition: string
@@ -14,11 +21,22 @@ interface GuestLease {
 
 /** Owns workspace storage partitions independently from individual tab guests. */
 export class DesktopBrowserGuests {
+  /** Accept decisions for a live guest belonging to the caller, never for a raw webContents id. */
+  control(owner: WebContents, id: unknown, decision: unknown): boolean {
+    if (!this.agent || typeof id !== 'string' || process.env.KERN_DESKTOP !== '1') return false
+    const lease = this.leases.get(id as DesktopBrowserLeaseId)
+    return !!lease?.guest && lease.owner === owner
+      && this.agent.control(owner, lease.guest, id as DesktopBrowserLeaseId, decision)
+  }
+
   private readonly partitions = new Set<string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
 
-  /** @param hostUrl - current authenticated DSH Host, which guests cannot request. */
-  constructor(private readonly hostUrl: () => string | undefined) {}
+  /**
+   * @param hostUrl - current authenticated DSH Host, which guests cannot request.
+   * @param agent - optional controller for a share explicitly granted in the trusted UI.
+   */
+  constructor(private readonly hostUrl: () => string | undefined, private readonly agent?: GuestAgent) {}
 
   /**
    * Reserve one guest in a main-process-selected Chromium partition.
@@ -67,6 +85,7 @@ export class DesktopBrowserGuests {
     const lease = this.leases.get(key)
     if (lease === undefined) return
     if (lease.owner !== owner) throw new Error('desktop browser: guest belongs to another window')
+    this.agent?.revoke(key)
     lease.releaseInput?.()
     this.leases.delete(key)
     const guest = lease.guest
@@ -120,8 +139,25 @@ export class DesktopBrowserGuests {
         }
         lease.guest = guest
         attachedLease = id
-        lease.releaseInput = attachInput(guest, id)
-        guest.once('destroyed', () => { lease.releaseInput?.(); this.leases.delete(id) })
+        const detach = attachInput(guest, id)
+        const navigation = (_event: unknown, url: string, _inPlace: boolean, mainFrame: boolean): void => {
+          if (mainFrame) this.agent?.navigate(id, url)
+        }
+        const loaded = (_event: unknown, url: string): void => { this.agent?.navigate(id, url) }
+        const escape = (_event: unknown, input: Electron.Input): void => {
+          if (input.type === 'keyDown' && input.key === 'Escape') this.agent?.revoke(id)
+        }
+        guest.on('did-start-navigation', navigation)
+        guest.on('did-navigate', loaded)
+        guest.on('before-input-event', escape)
+        lease.releaseInput = () => {
+          delete lease.releaseInput
+          guest.off('did-start-navigation', navigation)
+          guest.off('did-navigate', loaded)
+          guest.off('before-input-event', escape)
+          detach()
+        }
+        guest.once('destroyed', () => { this.agent?.revoke(id); lease.releaseInput?.(); this.leases.delete(id) })
       })
       guest.setWindowOpenHandler(({ url, postBody }) => {
         const lease = attachedLease === undefined ? undefined : this.leases.get(attachedLease)

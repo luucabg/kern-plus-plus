@@ -1,4 +1,5 @@
 .root {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -262,3 +263,107 @@
 .toolbar .profile { border-color: var(--kern-line); font-weight: 500; border-radius: 9px; }
 .toolbar .profile:hover { background: var(--kern-hover); }
 .toolbar .profile:has(option[value='temporary']:checked) { color: var(--kern-accent); background: var(--kern-soft); }
+/* Desktop navigation keeps a full-width address, even in a narrow split. */
+.agentBar {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--kern-foreground);
+  border-bottom: 1px solid var(--kern-line);
+}
+.sharingRow { display: flex; height: 36px; gap: 8px; align-items: center; padding-inline: 8px; }
+.sharingRow .profile { border-color: transparent; background-color: var(--kern-hover); max-width: 35%; height: 25px; }
+.sharingRow .profile:focus-visible { outline: 2px solid var(--kern-accent); }
+.shareNote { font-size: 11.5px; color: var(--kern-muted); overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.agentBar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
+  min-height: 26px;
+  flex: none;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 550;
+  border-radius: 7px;
+  color: inherit;
+  transition: background-color 140ms var(--kern-ease);
+}
+.agentBar button:hover:enabled { background: var(--kern-hover); }
+.agentBar button:disabled { cursor: default; opacity: .6; }
+.agentBar button:focus-visible { outline: 2px solid var(--kern-accent); outline-offset: 1px; }
+.agentBar .shareButton { color: var(--kern-accent); }
+.agentBar[data-shared=true] { border-color: color-mix(in srgb, var(--kern-accent) 44%, transparent); }
+.agentBar .stopButton { color: var(--kern-accent); background: var(--kern-soft); }
+.stopButton > span { display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: currentColor; }
+.consent, .shareError {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  left: 8px;
+  margin-left: auto;
+  max-width: 386px;
+  padding: 13px 15px;
+  border: 1px solid var(--kern-line);
+  border-radius: 13px;
+  background: var(--kern-field);
+  box-shadow: var(--kern-shadow), 0 12px 25px -12px #100f2870;
+  animation: agentReveal .16s var(--kern-ease);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.48;
+}
+.shareError { position: static; padding: 5px 10px 10px; margin: 0; color: var(--kern-muted); border: none; box-shadow: none; }
+.agentBar:has(.consent[data-position='below']) { position: static; }
+.consent[data-position='below'] { top: auto; bottom: 10px; }
+.consent { max-height: min(390px, 60vh); overflow-y: auto; }
+.consent strong { font-weight: 600; }
+.consent bdi { unicode-bidi: isolate; }
+.consent p { margin: 5px 0 12px; color: var(--kern-muted); max-height: 24vh; overflow-y: auto; }
+.decisions { display: flex; justify-content: flex-end; gap: 7px; }
+.decisions button { padding: 7px 12px; }
+.decisions button:last-child { background: var(--kern-accent); color: var(--kern-accent-ink); }
+.decisions button:last-child:hover:enabled { background: color-mix(in srgb, var(--kern-accent) 86%, var(--kern-edge)); }
+
+.agentOverlay { pointer-events: none; position: absolute; inset: 0; z-index: 2; overflow: hidden; isolation: isolate; }
+.agentOverlay::before, .agentOverlay::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  box-shadow: inset 0 0 0 4px #9375f3b3, inset 0 0 12px 2px #8562f655;
+  opacity: .68;
+  transition: opacity .16s;
+}
+.agentOverlay::after { box-shadow: inset 10px 4px 24px -6px #667dff94, inset -12px -4px 19px -8px #d695ffab; opacity: 0; }
+.agentOverlay[data-active=true]::after { opacity: 1; }
+.agentTarget {
+  position: absolute;
+  box-sizing: border-box;
+  outline: 2px solid #865af6;
+  outline-offset: 2px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 5px #f7f4ff96, 0 3px 20px #8550df54;
+  background: #9561ef1e;
+  animation: agentFocus .8s var(--kern-ease) forwards;
+}
+.agentTarget[data-review=true] { animation: agentReveal .15s var(--kern-ease); }
+.pointer, .pointerY { position: absolute; inset: 0; }
+.pointer {
+  opacity: 0;
+  transition: transform .23s cubic-bezier(.18,.68,.26,1), opacity .14s;
+}
+.pointerY { transition: transform .23s cubic-bezier(.29,.42,.3,1); }
+.pointer svg { margin: -2px 0 0 -2px; filter: drop-shadow(0 2px 4px #28126578); }
+.pointer[data-visible=true] { opacity: 1; }
+.pointer i { position: absolute; top: -12px; left: -12px; height: 27px; width: 27px; border: 2px solid #8e6dff; border-radius: 100%; animation: agentTap .44s var(--kern-ease) forwards; }
+@keyframes agentReveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes agentFocus { from, 42% { opacity: 1; } to { opacity: 0; } }
+@keyframes agentTap { from { transform: scale(.2); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .agentBar *, .agentOverlay *, .agentOverlay::before, .agentOverlay::after { animation: none !important; transition: none !important; }
+  .pointer i, .agentTarget[data-review=false] { display: none; }
+}

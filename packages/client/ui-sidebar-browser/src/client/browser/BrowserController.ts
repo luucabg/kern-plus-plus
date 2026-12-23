@@ -1,7 +1,8 @@
 /** Carrier-independent tab commands and renderer-facing state. */
 import { createSnapshotStore, type BoundActions, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { DesktopBrowserProfile } from '../../types.ts'
+import type { DesktopBrowserControl, DesktopBrowserProfile } from '../../types.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BrowserFrameState } from './BrowserFrame.ts'
 import type { BrowserPage, BrowserPageFactory } from './BrowserPage.ts'
@@ -134,6 +135,11 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     if (sandbox !== undefined) this.command(() => { sandbox.setEnabled(enabled) })
   }
 
+  /** Forward a human decision through the currently mounted page, never a saved tab identity. */
+  async controlAgent(decision: DesktopBrowserControl): Promise<boolean> {
+    return await this.page.frame.controlAgent?.(decision) ?? false
+  }
+
   /** @param profile - switch identity on a blank document with no previous history. */
   setProfile(profile: DesktopBrowserProfile): void {
     const { frame } = this.page
@@ -194,6 +200,8 @@ export interface BrowserMountRequest {
 /** Plain Slot callbacks and a framework-bound state source, not a desktop protocol. */
 export interface BrowserInjected {
   readonly keyedHooks: {
+    /** The same session selection that owns the composer. Missing routes cannot receive data. */
+    readonly browserRoute: (key: string) => HostObservable<ModelDirectoryState> | undefined
     readonly browserState: (key: string) => HostObservable<BrowserControllerState> | undefined
   }
   /** @param request - committed tab and container. @returns ends physical attachment without closing the tab. */
@@ -212,6 +220,7 @@ export interface BrowserInjected {
   goForward(tabId: TabId): void
   /** Restore a saved address or reload its page. @param tabId - owning tab. */
   reload(tabId: TabId): void
+  controlAgent(tabId: TabId, decision: DesktopBrowserControl): Promise<boolean>
   /** @param tabId - owning tab. @param profile - storage identity for new navigations. */
   setProfile(tabId: TabId, profile: DesktopBrowserProfile): void
   /** @param tabId - owning tab. @param enabled - provider's optional sandbox control. */
@@ -223,10 +232,12 @@ export interface BrowserInjected {
  * @param actions - persisted view-state writer.
  * @param createPage - composition-selected provider.
  * @param isTabOpen - authoritative layout membership, independent of mounted bodies and plugin lifetime.
+ * @param modelDirectory - optional desktop route snapshot for explicit sharing consent.
  * @returns tab callbacks.
  */
 export function createBrowserControllers(actions: BoundActions<BrowserStore>, createPage: BrowserPageFactory,
-  isTabOpen: (tabId: TabId) => boolean): BrowserInjected {
+  isTabOpen: (tabId: TabId) => boolean,
+  modelDirectory?: () => HostObservable<ModelDirectoryState> | undefined): BrowserInjected {
   let currentActions = actions
   const controllers = new Map<TabId, {
     readonly signal: AbortSignal
@@ -235,7 +246,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
   }>()
   const controller = (id: TabId): BrowserController | undefined => controllers.get(id)?.controller
   return {
-    keyedHooks: { browserState: key => controller(key as TabId) },
+    keyedHooks: { browserRoute: () => modelDirectory?.(), browserState: key => controller(key as TabId) },
     mount(request) {
       const { tabId, signal } = request
       if (signal.aborted) return () => {}
@@ -276,6 +287,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
     goBack: (id) => { controller(id)?.goBack() },
     goForward: (id) => { controller(id)?.goForward() },
     reload: (id) => { controller(id)?.reload() },
+    controlAgent: async (id, decision) => await controller(id)?.controlAgent(decision) ?? false,
     setProfile: (id, profile) => { controller(id)?.setProfile(profile) },
     setSandbox: (id, enabled) => { controller(id)?.setSandbox(enabled) },
   }

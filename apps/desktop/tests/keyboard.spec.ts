@@ -753,6 +753,8 @@ it.each(['macos', 'windows', 'linux'] as const)('routes approved %s browser gues
   const release = guests.release(f.contents, reservation.lease)
   expect(guest.close).toHaveBeenCalledExactlyOnceWith({ waitForBeforeUnload: false })
   expect(guest.listenerCount('before-input-event')).toBe(0)
+  expect(guest.listenerCount('did-start-navigation')).toBe(0)
+  expect(guest.listenerCount('did-navigate')).toBe(0)
   guest.emit('before-input-event', { preventDefault }, input)
   expect(f.contents.send).toHaveBeenCalledOnce()
   guest.emit('destroyed')

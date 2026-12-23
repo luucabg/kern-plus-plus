@@ -1,6 +1,6 @@
 /** Electron navigation and guest lifetime, independent from DOM placement. */
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { DesktopBrowserBridge, DesktopBrowserLeaseId, DesktopBrowserProfile } from '../../types.ts'
+import type { DesktopBrowserBridge, DesktopBrowserControl, DesktopBrowserLeaseId, DesktopBrowserProfile } from '../../types.ts'
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
 import { emptyBrowserFrame, type BrowserFrame, type BrowserFrameState, type BrowserLoadError } from '../browser/BrowserFrame.ts'
 import type { BrowserPageOptions } from '../browser/BrowserPage.ts'
@@ -78,6 +78,12 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.attachment = undefined
     this.pending = this.store.getSnapshot().target
     void this.dropGuest()
+  }
+
+  /** Use only the currently attached guest's lease. */
+  async controlAgent(decision: DesktopBrowserControl): Promise<boolean> {
+    if (!this.lease || !this.ready || !this.bridge.control) return false
+    return this.bridge.control(this.lease, decision)
   }
 
   /** @param profile - the new profile starts blank, even when acquisition is pending. */
@@ -176,6 +182,13 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const signal = AbortSignal.any([attachmentSignal, this.guestLifetime.signal])
     const element = this.presentation.createElement(reservation)
     this.element = element
+    if (this.bridge.control && this.bridge.onAgentState && process.env.DSH_CLIENT_TITLE === 'Kern++') {
+      this.store.set({ ...this.store.getSnapshot(), agent: { phase: 'off' } })
+      const off = this.bridge.onAgentState(reservation.lease, (agent) => {
+        if (this.element === element && !signal.aborted) this.store.set({ ...this.store.getSnapshot(), agent })
+      })
+      signal.addEventListener('abort', off, { once: true })
+    }
     const unsubscribeOpen = this.bridge.onOpenRequested(reservation.lease, (url) => {
       if (this.element !== element || signal.aborted) return
       const parsed = parseBrowserAddress(url, window.location.origin)

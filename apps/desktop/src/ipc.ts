@@ -25,6 +25,8 @@ export const DESKTOP_IPC = {
   onboardingApiKey: 'dsh-desktop:onboarding-api-key',
   bootFailed: 'dsh-desktop:boot-failed',
   browserAcquire: 'dsh-desktop:browser-acquire',
+  browserControl: 'kern:browser-control',
+  browserAgentState: 'kern:browser-agent-state',
   browserRelease: 'dsh-desktop:browser-release',
   browserOpenRequested: 'dsh-desktop:browser-open-requested',
   directoryPick: 'dsh-desktop:directory-pick',

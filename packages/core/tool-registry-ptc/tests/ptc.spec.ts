@@ -281,6 +281,30 @@ it.each([{ value: [] }, { value: [1, 2] }])('carries rendered text for array bin
   }
 })
 
+it('keeps nested calls distinct when a provider reuses a tool ID in a later step', async () => {
+  const { ctx, runtime } = await setup({ mode: 'ptc' })
+  try {
+    ctx.tools.register(defineTool({
+      name: 'probe', description: 'Read an isolated fixture.', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      execute: async () => 'ok',
+    }))
+    const session: SessionInterface = await createUnpublishedSession(ctx, { id: brandString<SessionId>('repeated-provider-id') })
+    const agent = { ctx, session } as Agent
+    runtime.behavior = async request => printed(String(await request.bindings[0]!.functions.probe!({})))
+    for (let i = 0; i < 2; i++) {
+      expect((await runCode(ctx, 'return await tools.probe({})', { agent })).isError).toBe(false)
+    }
+    const events = session.snapshotEvents()
+    const starts = events.flatMap(e => e.type === 'tool/ptc-dispatch-start' ? [e.data.subCallId] : [])
+    const results = events.flatMap(e => e.type === 'tool/ptc-dispatch' ? [e.data.subCallId] : [])
+    expect(new Set(starts).size).toBe(2)
+    expect(results).toEqual(starts)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('logs detached frozen nested metadata without changing the binding value or log-content policy', async () => {
   const { ctx, runtime } = await setup({ mode: 'ptc' })
   try {

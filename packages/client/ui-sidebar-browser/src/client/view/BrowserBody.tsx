@@ -16,6 +16,8 @@ import type { BrowserInjected } from '../browser/BrowserController.ts'
 import { emptyBrowserFrame } from '../browser/BrowserFrame.ts'
 import { currentBrowserTarget } from '../browser/BrowserPersistence.ts'
 import type { BrowserStore } from '../browser/store.ts'
+import { AgentBar, AgentOverlay } from './AgentBar.tsx'
+import type { DesktopBrowserControl } from '../../types.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
@@ -76,6 +78,20 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const error = frame.error
   const submit = (event: SyntheticEvent): void => { event.preventDefault(); loadUrl(tab.id, submittedAddress(draft)) }
 
+  const profile = frame.profile !== undefined && <select className={css.profile} aria-label={t('profile.label')}
+          title={t('profile.label')} value={frame.profile} onChange={(event) => {
+            const profile = event.currentTarget.value
+            if (profile === 'personal' || profile === 'workspace' || profile === 'temporary') {
+              initialUrl.current = undefined
+              setProfile(tab.id, profile)
+            }
+          }}>
+          <option value="personal">{t('profile.personal')}</option>
+          <option value="workspace">{t('profile.workspace')}</option>
+          <option value="temporary">{t('profile.temporary')}</option>
+        </select>
+  const decide = useCallback((decision: DesktopBrowserControl) =>
+    props.controlAgent(tab.id, decision), [props.controlAgent, tab.id])
   const restoreTab = useCallback((): void => { restore(tab.id) }, [restore, tab.id])
 
   return (
@@ -98,18 +114,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
           <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
         </div>
-        {frame.profile !== undefined && <select className={css.profile} aria-label={t('profile.label')}
-          title={t('profile.label')} value={frame.profile} onChange={(event) => {
-            const profile = event.currentTarget.value
-            if (profile === 'personal' || profile === 'workspace' || profile === 'temporary') {
-              initialUrl.current = undefined
-              setProfile(tab.id, profile)
-            }
-          }}>
-          <option value="personal">{t('profile.personal')}</option>
-          <option value="workspace">{t('profile.workspace')}</option>
-          <option value="temporary">{t('profile.temporary')}</option>
-        </select>}
+        {!frame.agent && profile}
         <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>
@@ -122,6 +127,12 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           onClick={() => { setSandbox(tab.id, !sandboxed) }}
         ><SandboxPolicyIcon sandboxed={sandboxed} /></button>}
       </form>
+      {frame.agent && (
+        <AgentBar useRoute={props.useBrowserRoute} state={frame.agent} url={externalUrl} ready={!frame.loading && frame.address === 'observed' && !error}
+          visible={tab.visible} session={props.sessionId} decide={decide}>
+          {profile}
+        </AgentBar>
+      )}
       {sandboxed === false && <div className={css.sandboxWarning} role="status">{t('sandbox.warning')}</div>}
       {error !== undefined && <div className={css.failure} role="status">{error.code !== undefined && error.description !== undefined
         ? t('load.failed.detail', { code: String(error.code), description: error.description })
@@ -129,6 +140,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       {failure !== undefined && <div className={css.failure} role="alert">{t(`error.${failure}`)}</div>}
       <div className={css.content} aria-busy={frame.loading}>
         <div id={viewportId} className={css.viewport} aria-label={t('type.label')} />
+        {frame.agent && frame.agent.phase !== 'off' && <AgentOverlay state={frame.agent} />}
         {restoreTarget !== undefined && <section className={css.restore} aria-label={t('restore.previous')}>
           <p className={css.restoreLabel}>{t('restore.previous')}</p>
           <p className={css.restoreTitle}>{restoreTarget.title}</p>

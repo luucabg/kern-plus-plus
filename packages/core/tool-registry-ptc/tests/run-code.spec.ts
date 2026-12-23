@@ -198,7 +198,7 @@ describe('included PTC registry', () => {
     const events = session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch-start' || event.type === 'tool/ptc-dispatch')
     expect(events.map(event => event.type)).toEqual(['tool/ptc-dispatch-start', 'tool/ptc-dispatch'])
     expect(events[1]?.data).toMatchObject({
-      rootCallId: 'program', parentCallId: 'program', subCallId: 'program:ptc:1', name: 'capture', arguments: {},
+      rootCallId: 'program', parentCallId: 'program', subCallId: 'program:at:1:ptc:1', name: 'capture', arguments: {},
       isError: false, content: [{ type: 'text', text: 'durable screenshot preview' }], meta: { screen: 1 },
     })
   })
