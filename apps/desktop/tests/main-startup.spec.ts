@@ -988,7 +988,7 @@ describe('desktop main startup', () => {
     await vi.advanceTimersByTimeAsync(0)
     const zh = locale === 'zh-CN'
     expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: 'info', title: zh ? '关于 DeepSeek Harness' : 'About DeepSeek Harness', message: 'DeepSeek Harness',
+      type: 'info', title: zh ? '关于 Kern++' : 'About Kern++', message: 'Kern++',
       detail: zh ? '版本 V1.0.0' : 'Version V1.0.0', buttons: [zh ? '确定' : 'OK'], cancelId: 0,
     }))
     // A dialog that cannot open is logged, not surfaced as an unhandled rejection.
@@ -1507,8 +1507,8 @@ describe('desktop main startup', () => {
     expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
     const application = handler(event, 'application', 48, 34)
     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
-      '关于 DeepSeek Harness', 'separator', '设置…', 'separator', '检查更新…', ...platform === 'win32' ? ['管理 dsh 命令…'] : [],
-      'separator', zh.toggleDevToolsMenu, 'separator', platform === 'win32' ? '退出' : '退出 DeepSeek Harness',
+      '关于 Kern++', 'separator', '设置…', 'separator', '检查更新…', ...platform === 'win32' ? ['管理 dsh 命令…'] : [],
+      'separator', zh.toggleDevToolsMenu, 'separator', platform === 'win32' ? '退出' : '退出 Kern++',
     ])
     expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
     expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
@@ -1874,6 +1874,15 @@ describe('desktop main startup', () => {
     await Promise.resolve(invoke(DESKTOP_IPC.boot))
     return host
   }
+
+  it('requests a blank view check only on a second Kern++ launch after startup', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'win32', env: { ...process.env, KERN_DESKTOP: '1' } })
+    await readyWorkspace()
+    const window = harness.windows[0]!
+    expect(window.webContents.send).not.toHaveBeenCalledWith('kern:reveal-workspace')
+    harness.app.emit('second-instance')
+    expect(window.webContents.send).toHaveBeenCalledWith('kern:reveal-workspace')
+  })
 
   it('remaps an unfocused Wayland window on a second launch when Electron reports it visible', async () => {
     await readyWorkspace()

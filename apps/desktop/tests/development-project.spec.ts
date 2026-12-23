@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { prepareDevelopmentProject } from '../scripts/development-project.ts'
+import { prepareDevelopmentProject, prepareKernProject } from '../scripts/development-project.ts'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import { DesktopProjectManager } from '../src/project-manager.ts'
 import { resolveDesktopPaths } from '../src/paths.ts'
@@ -31,6 +31,27 @@ afterEach(() => {
 })
 
 describe('desktop development project', () => {
+  it('keeps the active runtime intact across relaunches and dependency changes', () => {
+    const root = temporaryRoot()
+    const options = {
+      projectDir: join(root, 'development'), cliDir: join(root, 'cli'), hostDir: join(root, 'host'),
+      dependencyDir: join(root, 'hoisted'), target: 'win-x64' as const, release: release(),
+    }
+    mkdirSync(options.cliDir)
+    mkdirSync(join(options.hostDir, 'lib'), { recursive: true })
+    mkdirSync(options.dependencyDir)
+    writeFileSync(join(options.cliDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '1.2.3' }))
+    writeFileSync(join(options.hostDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-desktop-host', version: '1.2.3' }))
+    writeFileSync(join(options.hostDir, 'lib/index.js'), '')
+    const first = prepareKernProject(options, 'original')
+    writeFileSync(join(first, 'in-use'), 'active')
+    expect(prepareKernProject(options, 'original')).toBe(first)
+    const second = prepareKernProject(options, 'updated')
+    expect(second).not.toBe(first)
+    expect(readFileSync(join(first, 'in-use'), 'utf8')).toBe('active')
+    expect(realpathSync(join(second, 'node_modules', '@deepseek-ai', 'dsh'))).toBe(realpathSync(options.cliDir))
+  })
+
   it('includes declared workspace packages missing from the hoist directory in the runtime inventory', () => {
     const root = temporaryRoot()
     const cli = join(root, 'cli')

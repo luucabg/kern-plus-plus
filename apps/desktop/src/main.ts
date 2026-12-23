@@ -1735,6 +1735,9 @@ async function main(): Promise<void> {
     }
     window.show()
     window.focus()
+    if (kernDesktop && secondLaunch && window === mainWindow && backend.state.phase === 'ready') {
+      window.webContents.send(DESKTOP_IPC.revealWorkspace)
+    }
   }
 
   app.on('open-url', (event, url) => {

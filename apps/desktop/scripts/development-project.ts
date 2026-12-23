@@ -1,7 +1,10 @@
 /** Prepare the disposable npm-project view used by an unpackaged Electron shell. */
 
+import { createHash } from 'node:crypto'
 import {
   existsSync,
+  mkdtempSync,
+  renameSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -166,4 +169,35 @@ export function prepareDevelopmentProject(options: DevelopmentProjectOptions): s
     ...desktopTargetPlatform(options.target), sharedPackages, files: [] }
   writeFileSync(join(options.projectDir, DESKTOP_RUNTIME_FILE), `${JSON.stringify(runtime, undefined, 2)}\n`)
   return options.projectDir
+}
+
+/**
+ * A second invocation reaches this script before Electron owns the profile lock.
+ * Publish complete link trees atomically so a relaunch never tears down a live Host.
+ * @param options - Kern++ cache directory and development inputs.
+ * @param dependencyLock - Pinned dependency graph for this checkout.
+ * @returns Ready-to-use desktop project, shared across launches of the same build.
+ */
+export function prepareKernProject(options: DevelopmentProjectOptions, dependencyLock: string): string {
+  const identity = createHash('sha256')
+    .update(JSON.stringify([options.target, options.release, options.cliDir, options.hostDir, options.dependencyDir]))
+    .update(readFileSync(join(options.cliDir, 'package.json')))
+    .update(readFileSync(join(options.hostDir, 'package.json')))
+    .update(dependencyLock)
+    .digest('hex').slice(0, 20)
+  const projectDir = join(options.projectDir, identity)
+  const ready = (): boolean => existsSync(join(projectDir, DESKTOP_RUNTIME_FILE))
+  if (ready()) return projectDir
+  mkdirSync(options.projectDir, { recursive: true })
+  const staging = mkdtempSync(join(options.projectDir, 'launch-'))
+  try {
+    const prepared = prepareDevelopmentProject({ ...options, projectDir: join(staging, 'project') })
+    try { renameSync(prepared, projectDir) } catch (error) {
+      // A simultaneous cold start may have published the same inventory first.
+      if (!ready()) throw error
+    }
+  } finally {
+    removeOwnedPath(staging)
+  }
+  return projectDir
 }

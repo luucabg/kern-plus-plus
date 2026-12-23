@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import type { DesktopRelease } from '../src/release.ts'
 import { developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
-import { prepareDevelopmentProject } from './development-project.ts'
+import { prepareDevelopmentProject, prepareKernProject } from './development-project.ts'
 import { prepareDevelopmentApp } from './development-app.ts'
 import { prepareDevelopmentState } from './development-state.ts'
 import { nativeBuildEnvironment } from './native-package-builds.mjs'
@@ -58,14 +58,14 @@ async function runPackageScript(script: string, cwd: string): Promise<void> {
   await run(process.execPath, [packageManager, 'run', script], cwd)
 }
 
-async function launchElectron(): Promise<void> {
+async function launchElectron(projectDir: string): Promise<void> {
   const require = createRequire(import.meta.url)
   const electron: unknown = require('electron')
   if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
   if (process.env.KERN_DESKTOP === '1') {
     const { home, userData } = prepareDevelopmentState(APP_ROOT)
     const environment: NodeJS.ProcessEnv = {
-      ...process.env, DSH_HOME: home, DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(),
+      ...process.env, DSH_HOME: home, DSH_DESKTOP_DSH_DIR: projectDir, DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(),
       DSH_DESKTOP_OPEN_DEVTOOLS: '0',
     }
     delete environment.DSH_DESKTOP_HOST_INSPECT_PORT
@@ -139,16 +139,20 @@ async function main(): Promise<void> {
       { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim(),
     pnpmVersion,
   }
-  prepareDevelopmentProject({
-    projectDir: join(DEVELOPMENT_ROOT, 'project'),
+  const kern = process.env.KERN_DESKTOP === '1' && !values['prepare-only']
+  const inputs = {
+    projectDir: join(DEVELOPMENT_ROOT, kern ? 'kern' : 'project'),
     cliDir: join(REPOSITORY_ROOT, 'apps', 'cli'),
     hostDir: join(REPOSITORY_ROOT, 'apps', 'desktop-host'),
     dependencyDir: join(REPOSITORY_ROOT, 'node_modules', '.pnpm', 'node_modules'),
     release,
     target: resolveDesktopBuildTarget(),
-  })
+  }
+  const projectDir = kern
+    ? prepareKernProject(inputs, readFileSync(join(REPOSITORY_ROOT, 'pnpm-lock.yaml'), 'utf8'))
+    : prepareDevelopmentProject(inputs)
   if (process.env.KERN_DESKTOP !== '1' || !existsSync(developmentRuntimeDirectory())) await preparePrimaryRuntime()
-  if (!values['prepare-only']) await launchElectron()
+  if (!values['prepare-only']) await launchElectron(projectDir)
 }
 
 await main().catch((error: unknown) => {

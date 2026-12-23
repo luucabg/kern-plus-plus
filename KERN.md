@@ -2,7 +2,7 @@
 
 ## Start on Windows
 
-On a prepared checkout, double-click **[Kern++.cmd](Kern%2B%2B.cmd)**. Keep the launcher open. After updating, use **Application → Exit** before relaunching. For a fresh checkout, follow [Build from source](#build-from-source).
+On a prepared checkout, double-click **[Kern++.cmd](Kern%2B%2B.cmd)**. Keep the launcher open. On Windows the close button hides the app. Launch it again to bring it back. A second launch reloads an empty workspace after a short check and leaves a mounted session alone. After updating, use **Application → Exit** before relaunching so the new desktop code is loaded. For a fresh checkout, follow [Build from source](#build-from-source).
 
 1. Open a workspace. Start with a clean branch or a disposable copy. In **Standard mode**, choose **Read Only** to explore or **Workspace Write** for tasks that need local changes.
 2. Open **Models & accounts**. Connect a provider and select a model from the composer. The adjacent reasoning control offers only the levels configured for that model. On a narrow panel, the controls collapse to icons.
