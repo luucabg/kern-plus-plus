@@ -59,7 +59,7 @@ interface AssistantProviderMetadata {
   /**
    * Lossless-JSON adapter state needed to replay the provider response.
    * `LlmRuntime` exposes it to a target adapter only when that adapter instance
-   * currently owns both this historical provider and the target provider.
+   * currently owns the same provider and model.
    */
   replayState?: unknown
 }
@@ -179,6 +179,8 @@ type ContextFormed =
  * with stored content without reading either half.
  */
 interface ReplayEnvelope {
+  /** Fingerprint of the API and endpoint, never a URL or credential. Absent in legacy sessions. */
+  endpointDigest?: string
   /** Response-level adapter-private metadata (ids, native stop reason). */
   response: unknown
   /**
@@ -1263,8 +1265,7 @@ async prepareCall( config: LlmCallConfig, signal?: AbortSignal, configure?: Conf
 
 /**
  * Stream one model call as raw chunks (token-level deltas). Replay state is
- * retained only when the same adapter instance owns its historical provider
- * and the target provider. Final adapter selection remains fixed through
+ * retained only for the originating provider, model and adapter. Final adapter selection remains fixed through
  * asynchronous exact-model resolution and dispatch. Adapter selection,
  * dispatch, and iteration failures become terminal `error` or `aborted`
  * finish chunks; middleware, nested-call, cleanup, and consumer failures

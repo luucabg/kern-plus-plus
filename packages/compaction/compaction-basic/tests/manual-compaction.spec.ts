@@ -439,6 +439,21 @@ describe('compactNow transaction and failure classification', () => {
     expect(compactEvents(session)).toEqual([])
   })
 
+  it('keeps the most recent exchange verbatim on an adaptive desktop /compact', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    try {
+      const { compact, flushes } = detachedService()
+      const session = await closedConversation(fixtureCtx, 4)
+      const before = [...session.surface.nodes]
+      const agent = fakeAgent(session, () => () => undefined)
+      const result = await compact.compactNow(agent, SIGNAL)
+      expect(result?.shadowedSeqs).toEqual(before.slice(0, -2))
+      expect(session.surface.nodes.slice(1)).toEqual(before.slice(-2))
+      expect(compact.calls[0]?.mode).toBe('adaptive')
+      expect(flushes()).toBe(1)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('commits a standalone bracket without consuming a turn number and checkpoints durability', async () => {
     const { compact, flushes } = detachedService()
     const session = await closedConversation(fixtureCtx, 2, 7)

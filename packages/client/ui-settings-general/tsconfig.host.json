@@ -12,6 +12,7 @@
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../../compaction/compaction/tsconfig.host.json" },
     { "path": "../../settings/settings" }
   ]
 }

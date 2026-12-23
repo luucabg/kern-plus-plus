@@ -344,6 +344,22 @@ async function compactIfNeeded(
 }
 
 describe('compact configuration and defaults', () => {
+  it.each([
+    [8_192, 8_192], [32_768, 4_096], [131_072, 65_536], [1_048_576, 65_536],
+  ])('scales desktop budgets to a %i token window and %i output ceiling', (window, output) => {
+    const policy = resolveTargetPolicy(resolveConfig(), { provider: MODEL, model: MODEL })
+    const adaptive = resolveCompactSpec(policy, window, output, 'adaptive')
+    const standard = resolveCompactSpec(policy, window, output, 'standard')
+    expect(adaptive.thresholdTokens).toBeGreaterThan(window * 0.4)
+    expect(adaptive.thresholdTokens).toBeLessThanOrEqual(window * 0.8)
+    expect(adaptive.thresholdTokens).toBe(standard.thresholdTokens)
+    expect(adaptive.retainTokens).toBeGreaterThan(0)
+    expect(adaptive.retainTokens).toBeLessThan(adaptive.thresholdTokens)
+    expect(adaptive.quoteTokens).toBe(0)
+    expect(standard.retainTokens).toBe(0)
+    expect(standard.quoteTokens).toBeGreaterThan(0)
+  })
+
   it('uses low-friction service-wide defaults', () => {
     const resolved = resolveConfig({})
 
@@ -1108,6 +1124,36 @@ describe('pressure measurement and retention', () => {
     await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
   })
 
+  it('uses the last accepted window only on its own desktop route and never reads the log on a quiet step', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const ctx = fixtureCtx
+    const compact = new TestCompactionEngine(ctx, { auto: false })
+    const session = await conversation(ctx, 3)
+    const lookup = vi.spyOn(ctx.llm, 'resolveModelInfo').mockImplementation((provider, model) => Promise.resolve({ provider, id: model, name: model }))
+    const route = { provider: MODEL, model: MODEL }
+    session.append('request/context', { ...route, contextWindow: 16_384 })
+    ctx.tokenMeter.measure(session)
+    const history = vi.spyOn(session, 'eventAt')
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+    expect(history).not.toHaveBeenCalled()
+    history.mockRestore()
+    session.append('request/header', { header: { config: { provider: 'unlisted-provider', model: MODEL } }, reason: 'change' })
+    await expect(compactIfNeeded(compact, session)).rejects.toThrow(/no context capacity/)
+    expect(lookup).toHaveBeenLastCalledWith('unlisted-provider', MODEL, SIGNAL)
+  })
+
+  it('reduces optional retention before rejecting a desktop history of just one large exchange', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const compact = new TestCompactionEngine(fixtureCtx, { auto: false })
+    const session = await conversation(fixtureCtx, 1, 'build '.repeat(350))
+    const result = await compactIfNeeded(compact, session)
+    expect(result?.shadowedSeqs).toHaveLength(2)
+    expect(session.surface.nodes).toHaveLength(1)
+    expect(compact.calls).toHaveLength(1)
+  })
+
   it('requires capacity only for proactive pressure, not provider-confirmed overflow', async () => {
     const ctx = new Context()
     void new LlmRuntime(ctx)
@@ -1312,6 +1358,99 @@ describe('pressure measurement and retention', () => {
     expect(checkpointText(session).match(/<recent-messages>\n/g)).toHaveLength(1)
   })
 
+  it.each(['pressure', 'context-overflow'] as const)('protects the active desktop turn during %s, including a partial parallel batch', async (trigger) => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const ctx = fixtureCtx
+    void new ToolResultPruner(ctx, { thresholdChars: 256, headChars: 100, tailChars: 64 })
+    const compact = service(compactConfig, ctx)
+    const session = await conversation(ctx, 3)
+    const previous = session.surface.nodes.at(-1)
+    const base = session.surface.nodes.length
+    for (const source of [{ kind: 'user' }, { kind: 'test' }] as const) {
+      session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'Current task ' + source.kind }], source,
+      }), { surfaceOp: 'append' })
+    }
+    for (const step of [1, 2]) {
+      const ids = [brandString<ToolCallId>(`read-${step}`)]
+      if (step === 2) ids.push(brandString<ToolCallId>('parallel'))
+      session.append('step/start', { turn: 4, step })
+      session.append('assistant/message', {
+        stream: [], turn: 4, step, message: createMessage({
+          role: 'assistant',
+          content: [
+            { type: 'reasoning', text: `private fixture ${step}` },
+            ...ids.map(id => ({ type: 'tool-call' as const, id, name: 'read', arguments: '{}' })),
+          ],
+          source: { kind: 'model', provider: MODEL, model: MODEL },
+        }),
+      }, { surfaceOp: 'append' })
+      for (const callId of ids) session.append('tool/call', { turn: 4, step, callId, name: 'read', arguments: '{}' })
+      session.append('tool/result', { turn: 4, step, message: createToolResultMessage({
+        callId: ids[0]!, content: [{ type: 'text', text: 'keep'.repeat(100) }], isError: false,
+      }) }, { surfaceOp: 'append' })
+      if (step === 1) session.append('step/end', { turn: 4, step })
+    }
+    const active = session.surface.nodes.slice(base)
+    const expected = session.deriveMessages().slice(-active.length)
+    const range = selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)
+    expect(range?.end).toBe(previous)
+    const result = await compactIfNeeded(compact, session, trigger)
+    expect(result?.shadowedRange.end).toBe(previous)
+    expect(session.surface.nodes.slice(-active.length)).toEqual(active)
+    expect(JSON.stringify(compact.calls[0]?.input)).not.toMatch(/Current task|private fixture|keepkeep/)
+
+    // Reopen in an independent host with only JSON data. No in-memory session
+    // object or tool-pairing cache can carry the partial batch across this cut.
+    const { ctx: host, compact: resumed } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
+    const events = JSON.parse(JSON.stringify(session.snapshotEvents())) as ReturnType<Session['snapshotEvents']>
+    const restored = Session.fromData(memoryProvider(host).replayDecodedLog({
+      header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
+    }, { checkpoint }), { mode: 'restore' })
+    expect(restored.deriveMessages().slice(-active.length)).toEqual(expected)
+    expect(await compactIfNeeded(resumed, restored, 'context-overflow')).toBeNull()
+    restored.append('tool/result', { turn: 4, step: 2, message: createToolResultMessage({
+      callId: brandString<ToolCallId>('parallel'), content: [{ type: 'text', text: 'late result' }], isError: false,
+    }) }, { surfaceOp: 'append' })
+    expect(await compactIfNeeded(resumed, restored, 'context-overflow')).toBeNull()
+    expect(restored.deriveMessages().slice(-active.length - 1, -1)).toEqual(expected)
+  })
+
+  it('keeps the initiating request beside an unread desktop tool even without visible reasoning', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const session = await oversizedToolResult(fixtureCtx, 3_000, true)
+    const compact = service(compactConfig)
+    const before = [...session.surface.nodes]
+    expect(await compactIfNeeded(compact, session, 'context-overflow')).toBeNull()
+    expect(session.surface.nodes).toEqual(before)
+    expect(compact.calls).toHaveLength(0)
+  })
+
+  it('does not consume an unread desktop tool result to rescue an overflow', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    void new ToolResultPruner(fixtureCtx, { thresholdChars: 256, headChars: 100, tailChars: 64 })
+    const session = await oversizedToolResult(fixtureCtx)
+    const compact = service(compactConfig)
+    expect(await compactIfNeeded(compact, session, 'context-overflow')).toBeNull()
+    expect(session.surface.replaceGeneration).toBe(0)
+    expect(compact.calls).toHaveLength(0)
+  })
+
+  it('leaves the surface intact when cancellation races a desktop summary response', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const session = await conversation(fixtureCtx)
+    const compact = service(compactConfig)
+    const stop = new AbortController()
+    compact.mutateDuringSummary = () => { stop.abort(new Error('Stopped')) }
+    await expect(compact.compactIfNeeded(agent(session, MODEL), 'pressure', stop.signal)).rejects.toThrow('Stopped')
+    expect(session.surface.replaceGeneration).toBe(0)
+  })
+
   it('keeps the active multi-step reasoning chain through pressure and overflow compaction', async () => {
     const ctx = createContext()
     const session = await conversation(ctx, 2)
@@ -1320,13 +1459,13 @@ describe('pressure measurement and retention', () => {
       content: [{ type: 'text', text: 'Keep this task' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
     for (const step of [1, 2]) {
-      const callId = brandString<ToolCallId>('read-' + step)
+      const callId = brandString<ToolCallId>(`read-${step}`)
       session.append('step/start', { turn: 3, step })
       session.append('assistant/message', {
         stream: [], turn: 3, step,
         message: createMessage({
           role: 'assistant',
-          content: [{ type: 'reasoning', text: 'synthetic-' + step }, { type: 'tool-call', id: callId, name: 'read', arguments: '{}' }],
+          content: [{ type: 'reasoning', text: `synthetic-${step}` }, { type: 'tool-call', id: callId, name: 'read', arguments: '{}' }],
           source: { kind: 'model', provider: MODEL, model: MODEL },
         }),
       }, { surfaceOp: 'append' })
@@ -2497,6 +2636,49 @@ describe('summary request that does not fit the summary route', () => {
       .toEqual(['compaction/start', 'compaction/summary', 'user/message', 'compaction/end'])
   })
 
+  it('continues across balanced prefixes only while a size retry still leaves desktop pressure', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { ctx, compact } = refusing(['reject'], { thresholdRatio: 0.01 })
+    const session = await conversation(ctx, 12)
+    const original = session.deriveMessages()
+    expect(await compactIfNeeded(compact, session)).not.toBeNull()
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(1_000)
+    expect(compact.calls).toHaveLength(3)
+    const first = sessionMessages(compact.calls[1]!.input)
+    const next = sessionMessages(compact.calls[2]!.input)
+    expect(next[0]?.source.kind).toBe('compact-checkpoint')
+    expect([...first, ...next.slice(1), ...session.deriveMessages().slice(1)]).toEqual(original)
+  })
+
+  it('only replaces the prefix a desktop summarizer actually received after a size refusal', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { ctx, compact } = refusing(['reject'])
+    const session = await conversation(ctx, 8)
+    const original = [...session.surface.nodes]
+    const before = session.deriveMessages()
+    const result = await compactIfNeeded(compact, session, 'context-overflow')
+    const retry = compact.calls[1]!.input
+    expect(retry.messages.length).toBeLessThan(before.length)
+    expect(retry.messages).toEqual(before.slice(0, retry.messages.length))
+    expect(retry.messages.at(-1)?.role).toBe('assistant')
+    expect(result?.shadowedSeqs).toEqual(original.slice(0, retry.messages.length))
+    expect(session.surface.nodes.slice(1)).toEqual(original.slice(retry.messages.length))
+    expect(summaryEvent(session)).not.toHaveProperty('omittedSeqs')
+    expect(checkpointText(session)).not.toContain('<recent-messages>')
+  })
+
+  it('preserves the original desktop conversation if no whole exchange fits a size retry', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { ctx, compact } = refusing([share(0.1)])
+    const session = await conversation(ctx, 1)
+    const before = [...session.surface.nodes]
+    await expect(compactIfNeeded(compact, session, 'context-overflow')).rejects.toBeInstanceOf(SummaryTooLargeError)
+    expect(session.surface.nodes).toEqual(before)
+  })
+
   it('then drops the oldest messages from the request, and still replaces and quotes the whole span', async () => {
     const { ctx, compact } = refusing([share(0.5), share(0.5)])
     const session = await toolConversation(ctx)
@@ -3125,6 +3307,20 @@ describe('default one-shot summarizer', () => {
       .rejects.toThrow(/no text summary content/)
   })
 
+  it('does not replace desktop history with a summary that asks for another tool', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { ctx, compact } = await summarizerHarness([
+      { type: 'text', text: 'I will inspect it first.' },
+      { type: 'tool-call', id: brandString<ToolCallId>('unwanted'), name: 'read', arguments: '{}' },
+    ], { kind: 'tool-calls' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const session = await conversation(ctx, 3)
+    const before = [...session.surface.nodes]
+    await expect(compactIfNeeded(compact, session, 'context-overflow')).rejects.toThrow(/requested a tool/)
+    expect(session.surface.nodes).toEqual(before)
+  })
+
   it('rejects image summary output instead of silently dropping it', async () => {
     const { compact, ctx } = await summarizerHarness([
       {
@@ -3156,6 +3352,40 @@ describe('default one-shot summarizer', () => {
     }])
     await expect(compact.runSummarize(promptInput('history'), agent(await conversation(ctx, 1), MODEL)))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+  })
+
+  it('adapts to a small window, keeps the request prefix cacheable and switches modes without remounting', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }], undefined, 'unused-route')
+    onTestFinished(() => ctx.fiber.dispose())
+    let mode: 'standard' | 'adaptive' = 'adaptive'
+    const adapter = new WindowedScriptedAdapter([{ type: 'text', text: 'Changed the editor. Verify undo next.' }])
+    adapter.contextWindow = 8_192
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const session = await conversation(ctx, 10, 'editor '.repeat(210), 'Stable workspace')
+    const before = session.deriveMessages()
+    const original = [...session.surface.nodes]
+    const first = await compactIfNeeded(compact, session)
+    expect(first).not.toBeNull()
+    const consumed = first!.shadowedSeqs.length + 1
+    expect(consumed).toBeLessThan(original.length)
+    expect(session.surface.nodes.slice(2)).toEqual(original.slice(consumed))
+    expect(adapter.lastOptions?.messages.slice(0, -1)).toEqual(before.slice(0, consumed))
+    const instructions = JSON.stringify(adapter.lastOptions?.messages.at(-1))
+    expect(instructions).toMatch(/files/i)
+    expect(instructions).toMatch(/unresolved/i)
+    expect(adapter.lastOptions?.maxTokens).toBeLessThan(adapter.contextWindow)
+    expect(await compactIfNeeded(compact, session)).toBeNull()
+
+    ctx.provide('compactionMode', () => mode)
+    mode = 'standard'
+    const standard = await conversation(ctx, 11, 'history '.repeat(170))
+    const second = await compactIfNeeded(compact, standard)
+    expect(second).not.toBeNull()
+    expect(standard.surface.nodes).toHaveLength(1)
+    expect(checkpointText(standard)).toContain('<recent-messages>')
+    expect(JSON.stringify(adapter.lastOptions?.messages.at(-1))).not.toContain('unresolved')
   })
 
   it('fits the summary output cap to the room the input leaves in a known context window', async () => {
@@ -3518,6 +3748,27 @@ describe('model-switch pressure', () => {
 })
 
 describe('automatic listener and loader composition', () => {
+
+  it('reserves the incoming desktop prompt before admission without giving it to the summarizer', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const ctx = createContext(8_192)
+    onTestFinished(() => ctx.fiber.dispose())
+    const compact = new TestCompactionEngine(ctx)
+    const session = await conversation(ctx, 3, 'doc '.repeat(550))
+    const owner = agent(session, MODEL)
+    const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'draft '.repeat(2_400) }] })
+    const pressure = () => ctx.tokenMeter.measure(session).totalTokens + ctx.tokenMeter.estimateMessage(prompt)
+    expect(pressure()).toBeGreaterThan(6_553)
+    const decision = await agentEvents(ctx, owner).waterfall(
+      'agent/pre-step', { modelSelection: { provider: MODEL, model: MODEL }, messages: [prompt], turn: 4, step: 1, signal: SIGNAL },
+      () => Promise.resolve({ kind: 'enter' as const, messages: [prompt] }),
+    )
+    expect(decision).toEqual({ kind: 'enter', messages: [prompt] })
+    expect(compact.calls).toHaveLength(1)
+    expect(summarizedText(compact.calls[0]!.input)).not.toContain('draft')
+    expect(pressure()).toBeLessThan(6_553)
+  })
 
   function preStep(ctx: Context, owner: Agent, signal = SIGNAL) {
     return agentEvents(ctx, owner).waterfall(

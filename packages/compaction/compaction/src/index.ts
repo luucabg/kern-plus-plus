@@ -21,6 +21,9 @@ export { toolPairingBalancedAfter, toolPairingBalancedBefore } from './tool-pair
 export { compactCheckpointSource, isCompactCheckpointSource } from './checkpoint.ts'
 export type { CompactionCheckpointSource } from './types.ts'
 
+/** A host can supply a live preference shared across its isolated presets. */
+export type CompactionMode = 'adaptive' | 'standard'
+
 /** Why automatic policy is asking a backend to consider compaction. */
 export type CompactionTrigger = 'pressure' | 'context-overflow'
 
@@ -81,6 +84,7 @@ export interface ManualCompactAgentContext extends CompactionAgentContext {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     compaction: CompactionEngine
+    compactionMode: () => CompactionMode
   }
   interface Events {
     /**

@@ -4,6 +4,8 @@
  * @module @deepseek-ai/dsh-compaction-basic/config
  */
 
+import type { CompactionMode } from '@deepseek-ai/dsh-compaction'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
@@ -199,6 +201,26 @@ export function resolveTargetPolicy(
 }
 
 /**
+ * Prefer live capacity. Only reuse a saved window for the same desktop route.
+ * @param session - source of the last accepted request metadata.
+ * @param target - provider and model being priced.
+ * @param live - current adapter capacity, when known.
+ * @param mode - desktop preference, if mounted.
+ * @returns available context size, or undefined when it cannot be identified.
+ */
+export function routedWindow(
+  session: Session,
+  target: Pick<LlmCallConfig, 'provider' | 'model'>,
+  live: number | undefined,
+  mode: CompactionMode | undefined,
+): number | undefined {
+  if (live !== undefined || mode === undefined) return live
+  const saved = session.requestContext()
+  return saved !== undefined && saved.provider === target.provider && saved.model === target.model
+    ? saved.contextWindow : undefined
+}
+
+/**
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
  * Pressure is capped by both the window fraction and the capacity remaining
@@ -209,12 +231,14 @@ export function resolveTargetPolicy(
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
  * @param reservedCompletionTokens - output tokens one routed request reserves.
+ * @param mode - desktop policy, or omitted to respect fixed deployment headroom.
  * @returns detached immutable pressure, retention, and recent-dialogue budgets.
  */
 export function resolveCompactSpec(
   policy: ResolvedTargetPolicy,
   contextWindow: number,
   reservedCompletionTokens: number,
+  mode?: CompactionMode,
 ): ResolvedCompactSpec {
   const targetKey = `${policy.target.provider}/${policy.target.model}`
   if (!Number.isInteger(contextWindow) || contextWindow <= 0) {
@@ -230,7 +254,11 @@ export function resolveCompactSpec(
       + 'must be a non-negative integer',
     )
   }
-  const messageBudgetTokens = contextWindow - reservedCompletionTokens
+  // A generation ceiling can equal the full window. The runtime fits it to the
+  // actual prompt at dispatch. Reserve up to half for *planning* here without
+  // changing either the request cap or the model's reasoning configuration.
+  const reserve = mode === undefined ? reservedCompletionTokens : Math.min(reservedCompletionTokens, Math.floor(contextWindow / 2))
+  const messageBudgetTokens = contextWindow - reserve
   if (messageBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
@@ -239,7 +267,8 @@ export function resolveCompactSpec(
       + "the adapter model's contextWindow above the effective request maxTokens",
     )
   }
-  const pressureBudgetTokens = messageBudgetTokens - policy.headroomTokens
+  const headroom = mode === undefined ? policy.headroomTokens : Math.min(policy.headroomTokens, Math.floor(messageBudgetTokens / 8))
+  const pressureBudgetTokens = messageBudgetTokens - headroom
   if (pressureBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
@@ -253,11 +282,14 @@ export function resolveCompactSpec(
     contextWindow * policy.thresholdRatio,
     pressureBudgetTokens,
   ))
+  const retainTail = policy.retainTail || mode === 'adaptive'
   let retainTokens = 0
-  if (policy.retainTail) {
+  if (retainTail) {
     retainTokens = policy.retainTokens === undefined
       ? Math.floor(messageBudgetTokens * policy.retainRatio)
       : policy.retainTokens
+    // Even a small switch destination needs room for a useful checkpoint.
+    if (mode === 'adaptive') retainTokens = Math.min(retainTokens, Math.floor(thresholdTokens / 2))
     if (retainTokens >= thresholdTokens) {
       throw new TargetPressureConfigError(
         targetKey,
@@ -269,11 +301,11 @@ export function resolveCompactSpec(
   return deepFreeze({
     target: { ...policy.target },
     contextWindow,
-    retainTail: policy.retainTail,
+    retainTail,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
     retainTokens,
-    quoteTokens: resolveQuoteTokens(policy, contextWindow),
+    quoteTokens: retainTail ? 0 : resolveQuoteTokens(policy, contextWindow),
     quoteBeforeSummary: policy.quoteBeforeSummary,
     includeFailedToolCalls: policy.includeFailedToolCalls,
     summarizationProvider: policy.summarizationProvider,

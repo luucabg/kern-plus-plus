@@ -252,6 +252,14 @@ Host service backing the generated `ctx.remote.credentials` namespace. It carrie
  * @throws RemoteError when the request is invalid, no provider is mounted, or the provider refuses the write.
  */
 @Remote async unset(ref: string): Promise<void>
+
+/**
+ * Run only the installed OpenAI dynamic-client flow. No pasted callback, token, or arbitrary URL
+ * crosses this surface. A pending attempt is owned by this Host, independent of the current chat.
+ * @param action - start, status, cancel, or disconnect.
+ * @returns a one-time authorization URL or the current public state.
+ */
+@Remote async chatGPT(action: string): Promise<string>
 ```
 
 Source: [`packages/api/settings-controller/src/credentials.ts`](../../packages/api/settings-controller/src/credentials.ts)

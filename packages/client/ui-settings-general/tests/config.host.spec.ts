@@ -1,6 +1,6 @@
 /** Onboarding state uses live Config fields. */
 import { Context } from '@deepseek-ai/cordis'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import * as HostPlugin from '../src/index.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 import { plainConfig } from '../../../settings/settings/src/schema.ts'
@@ -12,6 +12,18 @@ it('validates and updates onboarding preferences without remounting', async () =
   const configuration = await liveConfig(ctx, General)
   await configuration.update({ welcomeNoticeVersion: 'v1' })
   expect(plainConfig(configuration.fiber.effectiveConfig)).toMatchObject({ welcomeNoticeVersion: 'v1' })
+  expect(configuration.entry.fiber).toBe(configuration.fiber)
+})
+
+it('shares the accepted desktop compaction mode without remounting', async () => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  const configuration = await liveConfig(ctx, General)
+  expect(ctx.get('compactionMode')?.()).toBe('adaptive')
+  await configuration.update({ compactionMode: 'standard' })
+  expect(ctx.get('compactionMode')?.()).toBe('standard')
   expect(configuration.entry.fiber).toBe(configuration.fiber)
 })
 

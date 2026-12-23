@@ -16,7 +16,7 @@ import {
   toolPairingBalancedAfter,
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
-import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
+import type { CompactionMode, CompactionResult } from '@deepseek-ai/dsh-compaction'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, createUserMessage, errorChain, freezeMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message, ToolResultMessage, UserMessage } from '@deepseek-ai/dsh-llm'
@@ -74,6 +74,10 @@ type SummarizedCompaction = PreparedCompaction & SummaryResult & {
 }
 
 interface CompactionTransactionOptions {
+  /** Snapshot the desktop preference for the whole transaction, including retries. */
+  readonly mode?: CompactionMode
+  /** Automatic and manual callers can advance by a smaller balanced prefix. */
+  readonly allowPrefix?: boolean
   /** `current-turn` derives a numbered owner; `null` writes a standalone bracket. */
   readonly owner: 'current-turn' | null
   /** Surface relationship that must survive asynchronous summarization. */
@@ -152,35 +156,51 @@ function isAssistantReply(session: Session, event: SessionEvent): boolean {
 }
 
 /**
- * Index of the assistant message whose tool results no later assistant message
- * has read, or `undefined` when the surface does not end in such a step. A step
- * with a tool call still lacking its result does not count.
+ * First protected surface node. A pending batch can have zero, some or all of
+ * its results. Do not lose earlier thinking just because a peer is still busy.
  */
-function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[], keepUnread: boolean): number | undefined {
+function unreadStepIndex(
+  session: Session,
+  surfaceNodes: readonly SessionSeq[],
+  keepUnread: boolean | 'request',
+): number | undefined {
   const assistantIdx = surfaceNodes.findLastIndex(seq => isAssistantReply(session, surfaceEvent(session, seq)))
-  const resultIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'tool/result')
-  if (assistantIdx < 0 || resultIdx < assistantIdx) return undefined
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  if (!toolPairingBalancedAfter(session, surfaceNodes[resultIdx]!)) return undefined
-  // A tool result closes the wire pair, not the reasoning chain. Retain every step
-  // in the unfinished turn when a model has supplied native thinking. This also
-  // applies to overflow recovery after the tool-result pruner has run.
+  const replySeq = surfaceNodes[assistantIdx]
+  const last = surfaceNodes.at(-1)
+  if (replySeq === undefined || last === undefined) return undefined
+  const reply = surfaceEvent(session, replySeq)
+  if (reply.type !== 'assistant/message' || !reply.data.message.content.some(block => block.type === 'tool-call')) return undefined
+
+  const pending = !toolPairingBalancedAfter(session, last)
   let start = assistantIdx
-  let turn: number | undefined
   let thinking = false
   for (let i = assistantIdx; i >= 0; i--) {
     const seq = surfaceNodes[i]
     if (seq === undefined) break
     const event = surfaceEvent(session, seq)
-    if (event.type !== 'assistant/message') continue
-    turn ??= event.data.turn
-    if (event.data.turn !== turn || !event.data.message.content.some(block => block.type === 'tool-call')) break
+    if (event.type !== 'assistant/message' || !isAssistantReply(session, event)) continue
+    if (event.data.turn !== reply.data.turn || !event.data.message.content.some(block => block.type === 'tool-call')) break
     thinking ||= event.data.message.content.some(block => block.type === 'reasoning')
     start = i
   }
-  if (!thinking) return keepUnread ? assistantIdx : undefined
-  const prompt = surfaceNodes[start - 1]
-  return prompt !== undefined && surfaceEvent(session, prompt).type === 'user/message' ? start - 1 : start
+  if (!thinking && !pending) {
+    if (keepUnread !== 'request') return keepUnread ? assistantIdx : undefined
+    // An opaque Responses tool call may have no visible thinking block.
+    // Keep its request intact even when older tool steps are already read.
+    start = assistantIdx
+  }
+
+  // Keep the initiating request with its instructions and injected context.
+  // Never absorb a previous checkpoint into the protected turn.
+  while (start > 0) {
+    const seq = surfaceNodes[start - 1]
+    if (seq === undefined) break
+    const event = surfaceEvent(session, seq)
+    if (event.type === 'tool/result' || isAssistantReply(session, event)
+      || (event.type === 'user/message' && isCompactCheckpointSource(event.data.source))) break
+    start -= 1
+  }
+  return start
 }
 
 /**
@@ -201,7 +221,7 @@ function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[], 
  * @param session - session supplying authoritative current surface positions.
  * @param measurement - unified pressure and surface measurement from the conversation meter.
  * @param retainTokens - route-priced tokens of the newest nodes to keep as messages; `0` keeps none.
- * @param keepUnread - whether tool results no assistant message has followed stay behind the range.
+ * @param keepUnread - keep unread results with their calls. 'request' also retains the immediately preceding prompt.
  * @returns the inclusive positional seq range to compact with its route-priced
  *   tokens, or `null` when the surface holds no answered history.
  */
@@ -209,7 +229,7 @@ export function selectCompactableRange(
   session: Session,
   measurement: TokenMeasurement,
   retainTokens: number,
-  keepUnread: boolean,
+  keepUnread: boolean | 'request',
 ): { start: SessionSeq; end: SessionSeq; tokens: number } | null {
   const pricedNodes = measurement.nodes
   if (pricedNodes.length === 0) return null
@@ -276,8 +296,14 @@ export async function compactSurfaceRegion(
   options: CompactionTransactionOptions,
   signal?: AbortSignal,
 ): Promise<CompactionResult> {
-  if (options.owner === null) signal?.throwIfAborted()
+  signal?.throwIfAborted()
   const selection = validateSurfaceRegion(session, start, end)
+  if (options.mode !== undefined) {
+    const protectedAt = unreadStepIndex(session, session.surface.nodes, 'request')
+    if (protectedAt !== undefined && selection.endIdx >= protectedAt) {
+      throw new Error('compactRegion: the selection includes an active tool sequence')
+    }
+  }
   const entryState = inspectCompactionEntryState(session)
   assertCompactionInactive(
     entryState.unmatchedCompactionStart,
@@ -326,7 +352,8 @@ export async function compactSurfaceRegion(
       assertStable,
       signal,
     )
-    if (options.owner === null) signal?.throwIfAborted()
+    // Headless automatic integrations own the existing finish-and-stop rule.
+    if (options.owner === null || options.mode !== undefined) signal?.throwIfAborted()
     assertStable(dependencies, session, summarized)
     stage = 'commit'
     const pending = commitCompactionBody(session, startEvent, summarized)
@@ -355,7 +382,7 @@ export async function compactSurfaceRegion(
     }
   }
 
-  if (options.owner === null) signal?.throwIfAborted()
+  signal?.throwIfAborted()
   if (failure !== undefined) {
     if (options.owner === null) throwManualFailure(failure)
     throw failure.error
@@ -606,6 +633,31 @@ function withOldestOmitted(
 }
 
 /**
+ * On a size refusal, make the checkpoint itself smaller. Work left out of
+ * this request stays on the live surface verbatim, including later tools.
+ */
+function fittingPrefix(
+  dependencies: RegionDependencies,
+  session: Session,
+  prepared: PreparedCompaction,
+  limitTokens: number,
+): PreparedCompaction | undefined {
+  let tokens = 0
+  let end: SessionSeq | undefined
+  for (const [index, node] of prepared.selectedNodes.entries()) {
+    if (node.seq === prepared.end) break
+    tokens += prepared.nodeTokens[index] as number
+    if (inputTokens(prepared, tokens) > limitTokens) break
+    const event = surfaceEvent(session, node.seq)
+    if ((isAssistantReply(session, event) || event.type === 'tool/result') && toolPairingBalancedAfter(session, node.seq)) {
+      end = node.seq
+    }
+  }
+  if (end === undefined) return undefined
+  return prepareCompaction(dependencies, session, validateSurfaceRegion(session, prepared.start, end), prepared)
+}
+
+/**
  * Run the summarizer and frame its replacement checkpoint. The checkpoint
  * quotes recent dialogue of the span only while that keeps it below both the
  * span it replaces and the pressure limit.
@@ -625,7 +677,8 @@ async function summarizeCompaction(
   for (;;) {
     signal?.throwIfAborted()
     try {
-      summaryResult = await dependencies.summarize(prepared.input, agent, signal)
+      const input = options.mode === undefined ? prepared.input : { ...prepared.input, mode: options.mode }
+      summaryResult = await dependencies.summarize(input, agent, signal)
       break
     } catch (error: unknown) {
       if (signal?.aborted === true) throw error
@@ -646,7 +699,8 @@ async function summarizeCompaction(
       }
       if (smaller === undefined && omissionsLeft > 0) {
         omissionsLeft -= 1
-        smaller = withOldestOmitted(dependencies, agent.session, prepared, limitTokens)
+        if (options.mode !== 'adaptive') smaller = withOldestOmitted(dependencies, agent.session, prepared, limitTokens)
+        else if (options.allowPrefix === true) smaller = fittingPrefix(dependencies, agent.session, prepared, limitTokens)
       }
       if (smaller === undefined) throw error
       prepared = smaller
@@ -657,8 +711,10 @@ async function summarizeCompaction(
     content: frameSummary(summaryResult.summary, recent, options),
     source,
   })
-  const replaced = buildSummarizationInput(agent.session, prepared.shadowedSeqs).messages
-  const quote = (budgetTokens: number): string | undefined => recentMessages(
+  // A verbatim tail needs neither a second replay of the selected history
+  // nor a text rendering of the latest (possibly very large) tool result.
+  const replaced = options.quoteTokens > 0 ? buildSummarizationInput(agent.session, prepared.shadowedSeqs).messages : []
+  const quote = (budgetTokens: number): string | undefined => budgetTokens <= 0 ? undefined : recentMessages(
     replaced,
     budgetTokens,
     message => dependencies.meter.estimateMessage(message),

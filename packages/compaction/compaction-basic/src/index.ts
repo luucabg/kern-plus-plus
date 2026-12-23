@@ -7,8 +7,9 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
-import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
+import type { CompactionMode, CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { TokenMeasurement } from '@deepseek-ai/dsh-token-meter'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
@@ -24,6 +25,7 @@ import {
   resolveConfig,
   resolveQuoteTokens,
   resolveTargetPolicy,
+  routedWindow,
   TargetPressureConfigError,
 } from './config.ts'
 import {
@@ -31,7 +33,7 @@ import {
   compactSurfaceRegion,
   selectCompactableRange,
 } from './region.ts'
-import { isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
+import { CHECKPOINT_OVERHEAD, isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult, SummaryRoute } from './summarizer.ts'
 import type {
   BasicCompactionConfig,
@@ -102,6 +104,24 @@ function conversationTarget(
   return completeRoute(answered ?? undefined) ?? routedTarget(agent.session) ?? completeRoute(agent.options)
 }
 
+/** Honor hard boundaries before trading away any optional tail to make progress. */
+function checkpointRange(
+  session: Session,
+  measurement: TokenMeasurement,
+  mode: CompactionMode | undefined,
+  { retain = 0, budget = Number.POSITIVE_INFINITY, overflow = false } = {},
+): ReturnType<typeof selectCompactableRange> {
+  const keepUnread = mode === undefined ? !overflow : 'request'
+  const preferred = selectCompactableRange(session, measurement, retain, keepUnread)
+  if (mode !== 'adaptive') return preferred
+  // A single large exchange can span the whole tail. Only relax optional
+  // retention. Never sacrifice an unread call or its active reasoning chain.
+  if (preferred !== null && preferred.tokens > CHECKPOINT_OVERHEAD
+    && measurement.totalTokens - preferred.tokens + CHECKPOINT_OVERHEAD < budget) return preferred
+  const allowed = retain === 0 ? preferred : selectCompactableRange(session, measurement, 0, 'request')
+  return allowed !== null && allowed.tokens > CHECKPOINT_OVERHEAD ? allowed : null
+}
+
 /** Schemas of the policy fields shared by the default policy and exact model overrides. */
 const policySchemas = {
   thresholdRatio: z.number(),
@@ -143,6 +163,10 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
  */
 export class BasicCompactionEngine extends CompactionEngine {
   static inject = ['llm', 'tokenMeter', 'sessions', 'sessionProjections']
+
+  private get mode(): CompactionMode | undefined {
+    return process.env.KERN_DESKTOP === '1' ? this.ctx.get('compactionMode')?.() ?? 'adaptive' : undefined
+  }
 
   static Config: z<BasicCompactionConfig> = z.object({
     ...policySchemas,
@@ -190,17 +214,21 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
 
     ctx.on('agent/pre-step', async (
-      { agent, signal, modelSelection },
+      { agent, signal, modelSelection, messages },
       next,
     ): Promise<PreStepDecision> => {
       if (signal.aborted) return next()
+      // Claimed messages enter the log after pre-step. Price them without
+      // adding them to the checkpoint or acknowledging the inbox early.
+      const incomingTokens = this.mode === undefined ? 0
+        : messages.reduce((total, message) => total + ctx.tokenMeter.estimateMessage(message), 0)
       const switched = switchedHeader(agent.session.requestHeader(), modelSelection)
       if (switched !== undefined) {
         // The step's route is fixed here, and the claimed input is still
         // recoverable: a failure returns it to the queue instead of losing it
         // behind `step/start`. The previous route summarizes the history.
         try {
-          const result = await this.compactPressure(agent, switched, signal, true)
+          const result = await this.compactPressure(agent, switched, signal, true, incomingTokens)
           if (result !== null) logResult(result, 'model switch')
         } catch (error: unknown) {
           signal.throwIfAborted()
@@ -215,7 +243,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         return next()
       }
       try {
-        const result = await this.compactIfNeeded(agent, 'pressure', signal)
+        const result = await this.compactIfNeeded(agent, 'pressure', signal, incomingTokens)
         if (result !== null) logResult(result, 'step pressure')
       } catch (error: unknown) {
         if (error instanceof TargetPressureConfigError) {
@@ -287,9 +315,8 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
 
       if (cut) {
-        if (selectCompactableRange(agent.session, this.ctx.tokenMeter.measure(agent.session), 0, false) === null) {
-          return next()
-        }
+        const measurement = this.ctx.tokenMeter.measure(agent.session)
+        if (checkpointRange(agent.session, measurement, this.mode, { overflow: true }) === null) return next()
         // A reply cut at a lowered output cap is sent again once, whether or not the compaction succeeds.
         this.overflowRetries.set(agent, retries + 1)
         return { kind: 'retry', beforeResend: async () => { await recover() } }
@@ -344,30 +371,41 @@ export class BasicCompactionEngine extends CompactionEngine {
    * Compact for replayed step-boundary pressure or one provider-confirmed context
    * overflow. Both triggers price the latest durable routed request envelope;
    * overflow bypasses the normal threshold so it can force one useful balanced
-   * reduction. Either way the answered history becomes one checkpoint. Pressure
-   * leaves tool results no assistant message has followed after the checkpoint;
-   * overflow recovery replaces them too.
+   * reduction. Desktop recovery always retains the unread tool sequence.
    * @param agent - agent whose latest durable routed request is measured.
    * @param trigger - normal step-boundary pressure or context-overflow recovery.
    * @param signal - live turn cancellation signal forwarded to summarization.
+   * @param incomingTokens - price of claimed messages still outside the session.
    * @returns the latest summary compaction result, or `null` when no summary ran.
    */
   override async compactIfNeeded(
     agent: Agent,
     trigger: CompactionTrigger,
     signal: AbortSignal,
+    incomingTokens = 0,
   ): Promise<CompactionResult | null> {
+    signal.throwIfAborted()
     const header = agent.session.requestHeader()
     if (header === undefined || routedTarget(agent.session) === undefined) return null
     switch (trigger) {
       case 'pressure':
-        return this.compactStepPressure(agent, header, signal)
+        return this.compactStepPressure(agent, header, signal, incomingTokens)
       case 'context-overflow': {
-        this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
-        const measurement = this.ctx.tokenMeter.measure(agent.session)
-        const range = selectCompactableRange(agent.session, measurement, 0, false)
+        const mode = this.mode
+        const meter = this.ctx.tokenMeter
+        const prune = this.ctx.get('toolResultPruner')
+        if (prune !== undefined && mode !== 'adaptive') {
+          if (mode === 'standard') assertNoActiveCompaction(agent.session, 'overflow recovery')
+          const prior = mode === undefined ? null : selectCompactableRange(agent.session, meter.measure(agent.session), 0, 'request')
+          if (mode === undefined || prior !== null) prune.pruneSession(agent.session, prior?.end)
+        }
+        const range = checkpointRange(agent.session, meter.measure(agent.session), mode, { overflow: true })
         if (range === null) return null
-        return this.compactRegion(range.start, range.end, agent, signal)
+        if (mode === undefined) return this.compactRegion(range.start, range.end, agent, signal)
+        return this.compactRange(range.start, range.end, agent, {
+          owner: 'current-turn', stability: 'whole-surface', allowPrefix: true,
+          ...this.routedBudgets(agent.session),
+        }, signal)
       }
       /* v8 ignore next -- closed-union exhaustiveness guard */
       default:
@@ -386,13 +424,14 @@ export class BasicCompactionEngine extends CompactionEngine {
     agent: Agent,
     header: EpochHeader,
     signal: AbortSignal,
+    incomingTokens: number,
   ): Promise<CompactionResult | null> {
     const target = `${header.config.provider}/${header.config.model}`
     const recorded = this.pressureFailures.get(agent)
     const failures = recorded?.target === target ? recorded.count : 0
     const maxFailures = resolveTargetPolicy(this.config, header.config).maxPressureFailures
     try {
-      return await this.compactPressure(agent, header, signal, false, failures >= maxFailures)
+      return await this.compactPressure(agent, header, signal, false, incomingTokens, failures >= maxFailures)
     } catch (error: unknown) {
       if (!(error instanceof TargetPressureConfigError) && !signal.aborted) {
         const tooLarge = isSummarySizeFailure(error)
@@ -420,69 +459,85 @@ export class BasicCompactionEngine extends CompactionEngine {
     header: EpochHeader,
     signal: AbortSignal,
     requireBelowThreshold: boolean,
+    incomingTokens: number,
     summaryPaused = false,
   ): Promise<CompactionResult | null> {
     const target = header.config
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
-    let measurement = meter.measure(agent.session, header)
-    const prune = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
-    assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
+    signal.throwIfAborted()
+    const mode = this.mode
+    const window = routedWindow(agent.session, target, info.context?.contextWindow, mode)
     const targetKey = `${target.provider}/${target.model}`
-    if (info.context === undefined) {
+    if (window === undefined) {
       throw new TargetPressureConfigError(
         targetKey,
         `compaction-basic: no context capacity for ${targetKey}; `
         + 'configure contextWindow on that adapter model',
       )
     }
-    const spec = resolveCompactSpec(
-      policy,
-      info.context.contextWindow,
-      reservedCompletionTokens(header, info.defaultMaxTokens),
-    )
-    if (measurement.totalTokens < spec.thresholdTokens) return null
+    const completion = mode !== undefined && header.adapterDefaults?.maxTokens === true
+      ? info.defaultMaxTokens ?? 0 : reservedCompletionTokens(header, info.defaultMaxTokens)
+    const spec = resolveCompactSpec(policy, window, completion, mode)
+    const historyBudget = Math.max(0, spec.thresholdTokens - incomingTokens)
+    const retention = mode === 'adaptive' ? Math.min(spec.retainTokens, Math.floor(historyBudget / 2)) : spec.retainTokens
+    // Read after resolving the live route so new events cannot leave a stale
+    // price. Only a rewrite needs the durable compaction-lock check.
+    let measurement = meter.measure(agent.session, header)
+    if (measurement.totalTokens < historyBudget) return null
+    assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
+    const prune = this.ctx.get('toolResultPruner')
 
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
-      prune.pruneSession(agent.session)
+    // Keep an identical prefix for the summary request. Adaptive compaction
+    // shortens stale results only in a size retry, without rewriting the log.
+    if (prune !== undefined && (mode !== 'adaptive' || summaryPaused)) {
+      const prior = mode === undefined ? null : selectCompactableRange(agent.session, measurement, retention, 'request')
+      if (mode === undefined || prior !== null) prune.pruneSession(agent.session, prior?.end)
       measurement = meter.measure(agent.session, header)
     }
-    if (measurement.totalTokens < spec.thresholdTokens) return null
+    if (measurement.totalTokens < historyBudget) return null
     if (summaryPaused) return null
 
-    const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
-    if (range === null) {
-      if (!requireBelowThreshold) return null
-      throw new Error(
-        'no safe compaction range can reduce context below threshold '
-        + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+    for (let pass = 0; ; pass += 1) {
+      const range = checkpointRange(agent.session, measurement, mode, { retain: retention, budget: historyBudget })
+      if (range === null) {
+        if (!requireBelowThreshold) return null
+        throw new Error(
+          'no safe compaction range can reduce context below threshold '
+          + `(${measurement.totalTokens} estimated tokens >= threshold ${historyBudget})`,
+        )
+      }
+      const result = await this.compactRange(
+        range.start,
+        range.end,
+        agent,
+        {
+          owner: 'current-turn',
+          stability: 'whole-surface',
+          allowPrefix: true,
+          quoteTokens: spec.quoteTokens,
+          quoteBeforeSummary: spec.quoteBeforeSummary,
+          includeFailedToolCalls: spec.includeFailedToolCalls,
+          checkpointLimitTokens: historyBudget - (measurement.totalTokens - range.tokens),
+          maxSummaryOmissions: spec.maxSummaryOmissions,
+          toolResultLimits: spec.summaryToolResultLimits,
+        },
+        signal,
       )
+      const before = measurement.totalTokens
+      measurement = meter.measure(agent.session, header)
+      if (measurement.totalTokens < historyBudget) return result
+      // A size retry can commit a smaller prefix. Fold its checkpoint into
+      // the next batch only while it frees space and pressure still requires it.
+      if (mode !== 'adaptive' || result.shadowedRange.end === range.end
+        || measurement.totalTokens >= before || pass >= spec.maxSummaryOmissions) break
+      signal.throwIfAborted()
     }
-    const result = await this.compactRange(
-      range.start,
-      range.end,
-      agent,
-      {
-        owner: 'current-turn',
-        stability: 'whole-surface',
-        quoteTokens: spec.quoteTokens,
-        quoteBeforeSummary: spec.quoteBeforeSummary,
-        includeFailedToolCalls: spec.includeFailedToolCalls,
-        checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
-        maxSummaryOmissions: spec.maxSummaryOmissions,
-        toolResultLimits: spec.summaryToolResultLimits,
-      },
-      signal,
-    )
-    measurement = meter.measure(agent.session, header)
-    if (measurement.totalTokens < spec.thresholdTokens) return result
 
     throw /* plain-error: Both callers report any failure by its message; the model-switch caller supplies the code. */ new Error(
       'compaction still above threshold '
-      + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+      + `(${measurement.totalTokens} estimated tokens >= threshold ${historyBudget})`,
     )
   }
 
@@ -522,8 +577,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     options: Parameters<typeof compactSurfaceRegion>[5],
     signal?: AbortSignal,
   ): Promise<CompactionResult> {
+    const mode = this.mode
     const result = await compactSurfaceRegion(
-      this.regionDependencies(), agent.session, start, end, agent, options, signal,
+      this.regionDependencies(), agent.session, start, end, agent, mode === undefined ? options : { ...options, mode }, signal,
     )
     this.pressureFailures.delete(agent)
     return result
@@ -549,12 +605,14 @@ export class BasicCompactionEngine extends CompactionEngine {
         const operationSignal = AbortSignal.any([agentSignal, signal])
         try {
           operationSignal.throwIfAborted()
-          const range = selectCompactableRange(
-            agent.session,
-            this.ctx.tokenMeter.measure(agent.session),
-            0,
-            true,
-          )
+          const measurement = this.ctx.tokenMeter.measure(agent.session)
+          const target = routedTarget(agent.session)
+          const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
+          const adaptive = this.mode === 'adaptive'
+          // A manual request below pressure should still make progress on
+          // short chats. Scale the tail to actual history rather than capacity.
+          const retain = adaptive ? policy.retainTokens ?? Math.floor(measurement.surfaceTokens * policy.retainRatio) : 0
+          const range = checkpointRange(agent.session, measurement, this.mode, { retain })
           if (range === null) {
             assertNoActiveCompaction(agent.session, 'manual compaction')
             return null
@@ -566,6 +624,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             {
               owner: null,
               stability: 'selected-span',
+              allowPrefix: true,
               ...this.routedBudgets(agent.session),
               ...sourceCommandId === undefined ? {} : { sourceCommandId },
               flush: async () => {
@@ -603,7 +662,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const target = routedTarget(session)
     const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
     return {
-      quoteTokens: resolveQuoteTokens(policy, session.requestContext()?.contextWindow),
+      quoteTokens: this.mode === 'adaptive' ? 0 : resolveQuoteTokens(policy, session.requestContext()?.contextWindow),
       quoteBeforeSummary: policy.quoteBeforeSummary,
       includeFailedToolCalls: policy.includeFailedToolCalls,
       maxSummaryOmissions: policy.maxSummaryOmissions,
