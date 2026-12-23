@@ -21,10 +21,16 @@ async function exchange(session: string, route: string, args: object, signal: Ab
       return
     }
     if (!('result' in message) || !message.result || typeof message.result !== 'object'
-      || !('text' in message.result) || typeof message.result.text !== 'string' || message.result.text.length > 32_000) return fail()
+      || !('text' in message.result) || typeof message.result.text !== 'string' || message.result.text.length > 32_000) {
+      fail()
+      return
+    }
     const { result } = message
     const image = 'image' in result ? result.image : undefined
-    if (image !== undefined && (typeof image !== 'string' || image.length > 4_000_000)) return fail()
+    if (image !== undefined && (typeof image !== 'string' || image.length > 4_000_000)) {
+      fail()
+      return
+    }
     pending.resolve({ text: message.result.text, ...image ? { image } : {} })
   }
   const abort = (): void => {
@@ -37,7 +43,7 @@ async function exchange(session: string, route: string, args: object, signal: Ab
   process.once('disconnect', fail)
   signal.addEventListener('abort', abort, { once: true })
   try {
-    process.send({ type: 'kern-browser', session, route, requestId, args }, error => { if (error) fail() })
+    process.send({ type: 'kern-browser', session, route, requestId, args }, (error) => { if (error) fail() })
     return await pending.promise
   } finally {
     process.removeListener('message', receive)
@@ -46,7 +52,10 @@ async function exchange(session: string, route: string, args: object, signal: Ab
   }
 }
 
-/** Register only on the local Desktop Host, independent of external web-search credentials. */
+/**
+ * Register shared-tab access on the local desktop host, independent of web search.
+ * @param ctx - owner of the browser tool registration.
+ */
 export function applyBrowserTab(ctx: Context): void {
   if (process.env['KERN_DESKTOP'] !== '1' || !process.connected || !process.send) return
   ctx.tools.register(defineTool({

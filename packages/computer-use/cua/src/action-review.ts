@@ -10,42 +10,59 @@ const scrollActions = new Set([
   'Scroll.ScrollVertical', 'Scroll.ScrollHorizontal', 'Scroll.Scroll', 'Scroll.SetScrollPercent', 'ScrollItem.ScrollIntoView',
 ])
 
-/** These UI Automation actions do not inject wheel events or move the system cursor. */
-export function isAccessibilityScroll(method: CuaOperation['method'], params: CuaOperation['params'], platform?: string) {
+/**
+ * Recognize Windows UI Automation scrolling that does not inject system input.
+ * @param method - native request method.
+ * @param params - arguments supplied to the method.
+ * @param platform - native provider platform.
+ * @returns whether the action scrolls a control without moving the system cursor.
+ */
+export function isAccessibilityScroll(method: CuaOperation['method'], params: CuaOperation['params'], platform?: string): boolean {
   return platform === 'windows' && method === 'performAction' && 'action' in params && scrollActions.has(params.action)
 }
 
-/** The most recent Windows observation supplies display hints only. Never retain the tree or field values. */
-export function approvalTargets({ appHandle, windowId, snapshotId, tree }: {
-  appHandle: string; windowId: string | null; snapshotId: string; tree: string
-}) {
+/**
+ * Extract short display hints without retaining the tree or field values.
+ * @param observation - latest Windows accessibility snapshot for an approved app.
+ * @returns a label lookup restricted to controls from that window and snapshot.
+ */
+export function approvalTargets(observation: {
+  appHandle: string
+  windowId: string | null
+  snapshotId: string
+  tree: string
+}): (request: CuaOperation) => string | undefined {
+  const { appHandle, windowId, snapshotId, tree } = observation
   const hints = new Map<string, string>()
   for (const line of tree.slice(0, 60_000).split('\n', 500)) {
     const node = /^\s*- \[([\d/]{1,40})\] (Button|Edit|CheckBox|RadioButton|MenuItem|ComboBox|Slider|ListItem|TabItem)\b(.*)$/u.exec(line)
     if (!node) continue
     const [, id, role, attributes = ''] = node
+    if (id === undefined || role === undefined) continue
     const name = role === 'Button' && /^[^"]* "([\p{L}\p{M}\p{N} .…'&+_-]{1,48})"/u.exec(attributes)?.[1]?.trim()
-    hints.set(id!, name ? 'Button “' + name + '”' : role === 'Edit' ? 'Text field' : role!)
+    hints.set(id, name ? 'Button “' + name + '”' : role === 'Edit' ? 'Text field' : role)
   }
   return ({ params }: CuaOperation) => 'elementId' in params && 'snapshotId' in params
     && params.snapshotId === snapshotId && params.appHandle === appHandle && (params.windowId ?? null) === windowId
     ? hints.get(params.elementId) : undefined
 }
 
-/** Only named read operations and window-directed movement can skip action review. */
+/**
+ * Decide whether to request additional approval within an application grant.
+ * @param request - next native operation.
+ * @param mode - desktop owner's action policy.
+ * @param held - whether an input is currently held and may need release.
+ * @param platform - native provider platform.
+ * @returns the action decision before dispatch.
+ */
 export function actionRule(request: CuaOperation, mode: CuaActionMode, held = false, platform?: string): 'allow' | 'deny' | 'ask' {
-  switch (request.method) {
-    case 'listWindows': case 'listActions': case 'getState': return 'allow'
-    case 'toggleMouse': case 'sendKeyEvent':
-      // Cleanup of a held input must never wait for a human.
-      if (held && request.params.direction === 'up') return 'allow'
-      break
-    case 'performAction':
-      if (!held && mode === 'routine' && isAccessibilityScroll(request.method, request.params, platform)) return 'allow'
-      break
-    case 'mouseMove':
-      if (!held && mode === 'routine' && !('useSystemInput' in request.params && request.params.useSystemInput)) return 'allow'
-      break
+  const { method, params } = request
+  if (method === 'listWindows' || method === 'listActions' || method === 'getState') return 'allow'
+  // Releasing held input must not wait for a human.
+  if (held && (method === 'toggleMouse' || method === 'sendKeyEvent') && params.direction === 'up') return 'allow'
+  if (mode === 'routine' && !held) {
+    if (isAccessibilityScroll(method, params, platform)) return 'allow'
+    if (method === 'mouseMove' && !('useSystemInput' in params && params.useSystemInput)) return 'allow'
   }
   return mode === 'observe' ? 'deny' : 'ask'
 }
@@ -67,7 +84,7 @@ function description({ method, params }: CuaOperation, target?: string): string 
   if ('elementId' in params && /^[\d/]{1,40}$/u.test(params.elementId)) parts.push(target ?? 'Control ' + params.elementId)
   if ('x' in params && 'y' in params) {
     const unit = 'normalized' in params && params.normalized ? 'of 1000' : 'px'
-    const prefix = 'moveBy' in params && params.moveBy ? 'Move by ' : 'At '
+    const prefix = 'moveBy' in params ? 'Move by ' : 'At '
     parts.push(prefix + String(params.x) + ', ' + String(params.y) + ' ' + unit)
   }
   if ('mouseButton' in params && params.mouseButton) parts.push(params.mouseButton + ' button')
@@ -88,7 +105,16 @@ function description({ method, params }: CuaOperation, target?: string): string 
   return parts.join(' · ')
 }
 
-/** Request a single, non-transferable decision through the existing root conversation. */
+/**
+ * Request a single decision in the owning conversation and reject on denial or interruption.
+ * @param ctx - host providing the user question channel.
+ * @param agent - owner of the current turn.
+ * @param application - current application grant, required for review.
+ * @param request - exact operation awaiting consent.
+ * @param signal - cancellation for the pending action.
+ * @param timeoutMs - maximum wait for this question in milliseconds.
+ * @param target - optional display hint from the current snapshot.
+ */
 export async function confirmAction(ctx: Context, agent: Agent, application: CuaApplicationGrant | undefined,
   request: CuaOperation, signal: AbortSignal, timeoutMs?: number, target?: string): Promise<void> {
   signal.throwIfAborted()

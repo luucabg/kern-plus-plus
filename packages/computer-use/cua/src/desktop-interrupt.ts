@@ -8,7 +8,11 @@ export class DesktopInterrupt {
 
   constructor(private readonly publish: (active: boolean) => void) {}
 
-  /** Return the same signal even after cancellation, until a fresh turn begins. */
+  /**
+   * Keep cancellation in effect until the turn ends.
+   * @param agent - owner of the active turn.
+   * @returns the turn's shared interruption signal.
+   */
   begin(agent: Agent): AbortSignal {
     const current = this.turns.get(agent)
     if (current) return current.signal
@@ -18,7 +22,10 @@ export class DesktopInterrupt {
     return controller.signal
   }
 
-  /** Release a completed or disposed turn. */
+  /**
+   * Release a completed or disposed turn.
+   * @param agent - owner of the turn that ended.
+   */
   finish(agent: Agent): void {
     if (this.turns.delete(agent) && !this.turns.size) this.publish(false)
   }
@@ -39,10 +46,14 @@ export class DesktopInterrupt {
   }
 }
 
-/** Connect the trusted desktop parent to the current native provider. */
+/**
+ * Connect the trusted desktop parent to the current native provider.
+ * @param ctx - provider context that owns the connection lifetime.
+ * @returns the interrupt controller shared by this provider's turns.
+ */
 export function installDesktopInterrupt(ctx: Context): DesktopInterrupt {
-  const turns = new DesktopInterrupt(active => {
-    if (process.connected) process.send?.({ type: 'kern-cua-turn', active }, error => {
+  const turns = new DesktopInterrupt((active) => {
+    if (process.connected) process.send?.({ type: 'kern-cua-turn', active }, (error) => {
       if (error) turns.stop()
     })
   })

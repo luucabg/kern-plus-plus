@@ -135,12 +135,19 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     if (sandbox !== undefined) this.command(() => { sandbox.setEnabled(enabled) })
   }
 
-  /** Forward a human decision through the currently mounted page, never a saved tab identity. */
+  /**
+   * Forward a human decision through the currently mounted page.
+   * @param decision - sharing, approval or cancellation for this page.
+   * @returns whether the active frame accepted the request.
+   */
   async controlAgent(decision: DesktopBrowserControl): Promise<boolean> {
     return await this.page.frame.controlAgent?.(decision) ?? false
   }
 
-  /** @param profile - switch identity on a blank document with no previous history. */
+  /**
+   * Switch identity on a blank document and discard the former tab's restoration state.
+   * @param profile - destination browser profile.
+   */
   setProfile(profile: DesktopBrowserProfile): void {
     const { frame } = this.page
     if (frame.setProfile === undefined || frame.getSnapshot().profile === profile) return
