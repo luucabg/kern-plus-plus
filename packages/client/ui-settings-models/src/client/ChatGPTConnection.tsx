@@ -1,5 +1,5 @@
 /** The host owns the grant and the callback. Only a public connection state is polled. */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { ModelsOperations } from './operations.ts'
 import styles from './ModelsSection.module.css'
 
@@ -12,9 +12,6 @@ export function ChatGPTConnection({ run, configured, occupied, changeProfile }: 
   const [state, setState] = useState('unavailable')
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
-  const pending = useRef(false)
-  const latest = useRef({ configured, occupied, changeProfile })
-  latest.current = { configured, occupied, changeProfile }
   const polling = state === 'pending'
   useEffect(() => {
     let disposed = false
@@ -23,17 +20,11 @@ export function ChatGPTConnection({ run, configured, occupied, changeProfile }: 
       const result = await run('status').catch(() => 'failed')
       if (disposed) return
       if (result === 'pending') {
-        pending.current = true
         setState('pending')
         timer = setTimeout(() => { void poll() }, 900)
         return
       }
-      if (pending.current && result === 'connected' && !latest.current.configured && !latest.current.occupied) {
-        pending.current = false
-        setConflict(!await latest.current.changeProfile(true).catch(() => false))
-      }
-      pending.current = false
-      if (!disposed) setState(result)
+      setState(result)
     }
     void poll()
     return () => { disposed = true; clearTimeout(timer) }
@@ -48,11 +39,11 @@ export function ChatGPTConnection({ run, configured, occupied, changeProfile }: 
       setConflict(!await changeProfile(true).catch(() => false))
       return
     }
-    pending.current = state !== 'pending' && state !== 'connected'
     const action = state === 'pending' ? 'cancel' : state === 'connected' ? 'disconnect' : 'start'
-    const result = await run(action).catch(() => 'failed')
+    const result = await run(action, action === 'start' && !configured && !occupied
+      ? () => changeProfile(true) : undefined).catch(() => 'failed')
     if (action === 'disconnect' && result === 'idle') {
-      setConflict(!await latest.current.changeProfile(false).catch(() => false))
+      setConflict(!await changeProfile(false).catch(() => false))
     }
     if (result.startsWith('https://auth.openai.com/')) {
       window.open(result, '_blank', 'noopener,noreferrer')
@@ -61,8 +52,8 @@ export function ChatGPTConnection({ run, configured, occupied, changeProfile }: 
   }
   const connected = state === 'connected'
   const message = conflict ? 'Settings changed. Review your providers and try again.'
-    : polling ? 'Finish signing in through your default browser.'
-    : state === 'failed' ? 'Sign-in failed. Close the other sign-in window and try again.'
+    : polling ? 'Finish in your browser. You can close Settings.'
+    : state === 'failed' ? 'Could not connect. Try signing in again.'
     : connected ? configured ? 'Your ChatGPT plan and credits apply.' : 'Signed in. Enable your plan to use its models.'
     : 'Use your plan or credits. Sign in through your browser.'
   return (

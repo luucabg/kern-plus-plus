@@ -1449,3 +1449,45 @@ select.input {
 .continuity summary { cursor: pointer; color: var(--kern-muted); font-weight: 550; width: fit-content; }
 .continuity summary:hover, .continuity[open] summary { color: var(--kern-foreground); }
 .continuity p { max-width: 70ch; margin: 8px 0 0; color: var(--kern-muted); }
+
+.section[data-kern] { gap: 16px; }
+.section[data-kern] .sectionHeader { display: grid; gap: 4px; }
+.section[data-kern] .title { font-size: 20px; line-height: 27px; letter-spacing: -.025em; }
+.section[data-kern] .intro { color: var(--kern-muted); }
+.section[data-kern] .rows { gap: 0; }
+.section[data-kern] .rows:empty { display: none; }
+.section[data-kern] .rowCard:not(.rowCardOpen) {
+  padding: 14px 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--kern-line);
+}
+.section[data-kern] .chatgpt { margin-bottom: -16px; }
+.section[data-kern] .rowHead { min-height: 38px; }
+.section[data-kern] .rowIdentity { gap: 6px 10px; }
+.section[data-kern] .rowName { font-size: 14px; }
+.section[data-kern] .credentialMissing { color: var(--kern-muted); }
+.section[data-kern] .credentialDotMissing { background: transparent; border: 1.5px solid var(--kern-muted); }
+.section[data-kern] .credentialDot { width: 7px; height: 7px; }
+.section[data-kern] .addButton {
+  height: 38px;
+  min-width: 0;
+  flex: initial;
+  border-style: solid;
+  border-color: var(--kern-line);
+  border-radius: 9px;
+  padding-inline: 13px;
+  font-weight: 500;
+}
+.section[data-kern] .addButton:hover:enabled { color: var(--kern-accent); background: var(--kern-soft); }
+.section[data-kern] .continuity { padding-block: 4px 8px; }
+.section[data-kern] .continuity summary { color: var(--kern-foreground); }
+.section[data-kern] .continuity[open] summary { color: var(--kern-accent); }
+.section[data-kern] .continuity summary::marker { color: var(--kern-muted); font-size: .9em; }
+.section[data-kern] .rowActions button { min-height: 32px; border-radius: 9px; }
+.section[data-kern] .auxiliary { border: 0; border-top: 1px solid var(--kern-line); border-radius: 0; background: transparent; padding: 20px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .section[data-kern] :is(.addCard, .rowCardOpen, .continuity[open] p) { animation: expandProvider 155ms var(--kern-ease); }
+}
+@keyframes expandProvider { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }

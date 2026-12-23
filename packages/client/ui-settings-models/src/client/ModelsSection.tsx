@@ -463,9 +463,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   }
 
   return (
-    <div className={styles['section']}>
+    <div className={styles['section']} data-kern={kern || undefined}>
       <div className={styles['sectionHeader']}>
-        <h2 className={styles['title']}>{t('title')}</h2>
+        <h2 className={styles['title']}>{kern ? 'Models & accounts' : t('title')}</h2>
         <p className={styles['intro']}>{t('intro')}</p>
       </div>
       {!state.writable && state.status === 'ready' ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
@@ -792,8 +792,8 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           <summary>Reasoning &amp; privacy</summary>
           <p>When you switch models, the next provider can receive conversation history and tool results.
             Kern++ keeps private reasoning with the original model and connection.</p>
-          <p>Providers decide which reasoning data they return and reuse. Support for continuity on
-            third-party gateways, including SandBase, is unverified.</p>
+          <p>Native reasoning is reused when the connection supports it. Gateways can change or discard it.
+            Continuity on SandBase is unverified.</p>
         </details>
       )}
       {state.auxiliary !== undefined && (

@@ -35,7 +35,9 @@ export type ModelDiscoveryOutcome =
 /** The Host operations the Models page and its cards invoke. */
 export interface ModelsOperations {
   /** Runs the host-owned login without transferring provider credentials to this page. */
-  chatGPT?(action: 'start' | 'status' | 'cancel' | 'disconnect'): Promise<string>
+  chatGPT?(action: 'start' | 'status' | 'cancel' | 'disconnect', enable?: () => Promise<boolean>): Promise<string>
+  /** Forget any pending profile change if this client switches hosts. */
+  stopEnrollment?(): void
   /**
    * Store one credential literal under its reference.
    * @param ref - credential reference name.
@@ -75,13 +77,55 @@ export interface ModelsOperations {
  * Bind the page's Host operations to the plugin's own Remote namespaces.
  * @param ctx - the page plugin's context, which declares `remote:credentials`,
  * `remote:llm`, and `remote:settings` in its own `inject`.
+ * @param lifetime - client plugin lifetime, independent of the settings surface.
  * @returns the callbacks the section and its cards are injected with.
  */
-export function createModelsOperations(ctx: ClientContext): ModelsOperations {
+export function createModelsOperations(ctx: ClientContext, lifetime?: AbortSignal): ModelsOperations {
+  // The dialog may close during the system-browser round trip. Own just the
+  // pending completion in this client scope and never cache the sign-in URL.
+  let attempt = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let enrolling = false
+  const stop = (): void => {
+    attempt++
+    clearTimeout(timer)
+    enrolling = false
+  }
+  lifetime?.addEventListener('abort', stop, { once: true })
+  const request = async (action: string): Promise<string> => {
+    const result = await ctx.remote.credentials.chatGPT(action)
+    return result.ok ? result.value : 'failed'
+  }
   return {
-    chatGPT: async (action) => {
-      const result = await ctx.remote.credentials.chatGPT(action)
-      return result.ok ? result.value : 'failed'
+    stopEnrollment: stop,
+    chatGPT: async (action, enable) => {
+      if (lifetime?.aborted) return 'unavailable'
+      if (action === 'status') return enrolling ? 'pending' : request(action)
+      if (action === 'start' && enrolling) return 'pending'
+      stop()
+      const current = attempt
+      const result = await request(action)
+      if (current !== attempt) return 'idle'
+      if (action !== 'start' || !enable || !result.startsWith('https://auth.openai.com/')) return result
+      enrolling = true
+      const deadline = Date.now() + 300_000
+      const check = async (): Promise<void> => {
+        if (current !== attempt) return
+        const status = await request('status').catch(() => 'failed')
+        if (current !== attempt) return
+        if (status === 'pending' && Date.now() < deadline) {
+          timer = setTimeout(() => { void check() }, 900)
+          return
+        }
+        // The callback uses the revision read before login. A stale write
+        // leaves the connected account available for an explicit retry.
+        try {
+          if (status === 'connected') await enable()
+        } catch { /* The settings page offers manual activation on a failed write. */ }
+        finally { if (current === attempt) stop() }
+      }
+      timer = setTimeout(() => { void check() }, 900)
+      return result
     },
     storeCredential: async (ref, value) => {
       const response = await ctx.remote.credentials.set(ref, value)

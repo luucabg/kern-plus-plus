@@ -5,7 +5,7 @@ export const en = {
   nav: 'Models',
   deepSeekAccount: 'DeepSeek Account',
   title: 'Models',
-  intro: 'Connect an account or add an API provider. Switch models from the composer.',
+  intro: 'Connect a plan or an API. Switch models and adjust reasoning in the chat.',
   auxiliaryModels: 'Auxiliary models',
   auxiliarySettingsFailed: 'Could not load model settings.',
   auxiliaryDefaultModel: 'Default auxiliary model',

@@ -95,7 +95,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   const schema = createSettingsSchemaOperations(ctx.settingsSchema)
   // Bound once here, where the Remote namespaces are declared in this plugin's
   // own `inject`; the cards receive callbacks and never a context.
-  const operations = createModelsOperations(ctx)
+  const lifetime = new AbortController()
+  const operations = createModelsOperations(ctx, lifetime.signal)
   const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe())
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
@@ -145,9 +146,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       ctx.remote.$on('llm/adapters-updated', refreshModels),
       ctx.remote.$on('llm/models-updated', refreshModels),
       ctx.remote.$on('auxiliary-model/changed', refreshModels),
-      ctx.on('connection/reset', refreshModels),
+      ctx.on('connection/reset', () => { operations.stopEnrollment?.(); refreshModels() }),
     ]
     return () => {
+      lifetime.abort()
       welcomeController.dispose()
       for (const dispose of disposers) dispose()
     }
