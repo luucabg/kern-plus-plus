@@ -24,12 +24,15 @@ function toolInput(raw: string): Record<string, unknown> {
     : {}
 }
 
-function assistant(message: Message, model: string, onReplayDegrade?: (reason: string) => void): WireBlock[] {
-  const replay = readReplay(message, model, onReplayDegrade)
+function assistant(message: Message, provider: string, model: string, onReplayDegrade?: (reason: string) => void): WireBlock[] {
+  // A foreign provider's reasoning is private. Keep its visible work and tool pairs in the
+  // request, leaving the original signed transcript untouched for a switch back.
+  const sameProvider = message.source.kind === 'model' && message.source.provider === provider
+  const replay = sameProvider ? readReplay(message, model, onReplayDegrade) : undefined
   return message.content.flatMap((block, index): WireBlock | WireBlock[] => {
     switch (block.type) {
       case 'text': return block.text.length === 0 ? [] : { type: 'text', text: block.text }
-      case 'reasoning': return {
+      case 'reasoning': return !sameProvider ? [] : {
         type: 'thinking', thinking: block.text,
         ...replay?.[index]?.signature === undefined ? {} : { signature: replay[index].signature },
       }
@@ -116,7 +119,7 @@ export function serialize(
       continue
     }
     const content: WireBlock[] = message.role === 'assistant'
-      ? assistant(message, options.model, onReplayDegrade)
+      ? assistant(message, options.provider, options.model, onReplayDegrade)
       : message.role === 'tool'
         ? [{ type: 'tool_result', tool_use_id: message.toolCallId, content: input(message.content), ...message.isError === undefined ? {} : { is_error: message.isError } }]
         : message.content.flatMap((block): WireBlock[] => input([block]))

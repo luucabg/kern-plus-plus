@@ -97,11 +97,9 @@ describe('pi-ai login flows', () => {
     // through its own prompt rather than leaving it to the settings form.
     expect(offered.find(entry => entry.key === recordKeyFor('deepseek'))?.methods.map(one => one.id))
       .toEqual(['api-key'])
-    // pi-ai ships Sign in with ChatGPT for `openai`, which needs an
-    // installation ID the harness does not supply; only the key login is offered.
     expect(catalogProvider('openai')?.auth.oauth?.loginLabel).toBe('Sign in with ChatGPT')
     expect(offered.find(entry => entry.key === recordKeyFor('openai'))?.methods.map(one => one.id))
-      .toEqual(['api-key'])
+      .toEqual(['oauth', 'api-key'])
   })
 
   it('runs the pi-ai auth type the chosen method names', async () => {
@@ -201,4 +199,16 @@ describe('pi-ai login flows', () => {
     })).resolves.toEqual({ status: 'cancelled' })
     expect(seen?.aborted).toBe(true)
   })
+})
+
+it('labels ChatGPT grants as Kern++ and reuses only the local installation ID', async () => {
+  const ctx = await harness()
+  const request = { key: recordKeyFor('openai'), method: 'oauth' }
+  await attempt(ctx, async () => {}, request)
+  const options = login.mock.calls[0]?.[3] as { agentName: string; getDeviceId: () => string }
+  expect(options.agentName).toBe('Kern++')
+  expect(options.getDeviceId()).toMatch(/^[a-f0-9-]{36}$/u)
+  await attempt(ctx, async () => {}, request)
+  const next = login.mock.calls[1]?.[3] as { getDeviceId: () => string }
+  expect(next.getDeviceId()).toBe(options.getDeviceId())
 })

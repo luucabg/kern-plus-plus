@@ -72,6 +72,7 @@ export interface ProviderSpec {
    * request, never at construction.
    */
   namesCredential: boolean
+  chatGPTOnly?: boolean
 }
 
 /**
@@ -82,6 +83,18 @@ export interface ProviderSpec {
  * @returns the auth to construct this route's provider with.
  */
 function routeAuth(spec: ProviderSpec, catalog: Provider | undefined): Provider['auth'] {
+  if (spec.chatGPTOnly === true) {
+    if (spec.provider !== 'openai' || spec.namesCredential || catalog?.auth.oauth === undefined
+      || spec.api !== undefined || spec.baseURL !== undefined
+      || spec.models.some(model => model.baseUrl !== 'https://api.openai.com/v1' || model.api !== 'openai-responses')) {
+      throw new Error('ChatGPT requires the official OpenAI Responses endpoint without an API key')
+    }
+    return { oauth: catalog.auth.oauth }
+  }
+  // An endpoint override must never inherit the user's first-party OpenAI grant.
+  if (spec.provider === 'openai' && (spec.baseURL !== undefined || spec.api !== undefined)) {
+    return { apiKey: harnessApiKeyAuth(spec.displayName) }
+  }
   if (catalog === undefined) return { apiKey: harnessApiKeyAuth(spec.displayName) }
   if (catalog.auth.apiKey !== undefined || !spec.namesCredential) return catalog.auth
   return { ...catalog.auth, apiKey: harnessApiKeyAuth(spec.displayName) }
@@ -118,6 +131,10 @@ function reuseCatalogProvider(base: Provider, spec: ProviderSpec): Provider {
  * @throws Error when the route names a wire protocol this build cannot serve.
  */
 export function buildProvider(spec: ProviderSpec): Provider {
+  if (spec.chatGPTOnly === true) {
+    // The OpenAI catalog also ships classifiers. Direct grants cover Responses only.
+    spec = { ...spec, models: spec.models.filter(model => model.api === 'openai-responses') }
+  }
   const catalog = catalogProvider(spec.provider)
   // A catalog route keeping its catalog protocol reuses the catalog provider;
   // an explicit protocol means the deployment is repointing the route at a

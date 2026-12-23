@@ -206,6 +206,7 @@ describe('protocol history round trips', () => {
       expect(JSON.stringify(baseline)).toContain('encrypted-reasoning')
       expect(JSON.stringify(baseline)).toContain('fc_0')
     } else {
+      expect(baseline).toContainEqual(expect.objectContaining({ role: 'assistant', reasoning_content: 'source reasoning' }))
       const calls = baseline.flatMap(message => (message as { tool_calls?: unknown[] }).tool_calls ?? [])
       expect(calls).toMatchObject([{ extra_content: { google: { thought_signature: 'gemini-signature' } } }, {}])
       expect(calls[1]).not.toHaveProperty('extra_content')
@@ -218,6 +219,7 @@ describe('protocol history round trips', () => {
     expect(JSON.stringify(target.requests[0])).not.toContain('encrypted-redacted-reasoning')
     expect(JSON.stringify(target.requests[0])).not.toContain('signed-reasoning')
     expect(JSON.stringify(target.requests[0])).not.toContain('gemini-signature')
+    expect(JSON.stringify(target.requests[0])).not.toContain('source reasoning')
     history.push(foreign.message, createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Continue with the original model.' }] }))
     history = JSON.parse(JSON.stringify(history)) as Message[]
     expect(history.slice(0, -2)).toEqual(JSON.parse(saved))

@@ -6,7 +6,8 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-authorization'
+import { credentialKey, credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { CredentialInfo } from '@deepseek-ai/dsh-credentials/types'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -116,6 +117,68 @@ export class CredentialsController extends TypertRemoteService {
     const branded = credentialRef(request.ref)
     const credentials = this.provider()
     await this.write(request.ref, () => credentials.unset(branded))
+  }
+
+  private signIn: AbortController | undefined
+  private failed = false
+
+  /**
+   * Run only the installed OpenAI dynamic-client flow. No pasted callback, token, or arbitrary URL
+   * crosses this surface. A pending attempt is owned by this Host, independent of the current chat.
+   * @param action - start, status, cancel, or disconnect.
+   * @returns a one-time authorization URL or the current public state.
+   */
+  @Remote
+  async chatGPT(action: string): Promise<string> {
+    const service = this.ctx.get('authorization')
+    if (service === undefined || process.env['KERN_DESKTOP'] !== '1') return 'unavailable'
+    const key = credentialKey('llm-pi-ai', 'openai')
+    const store = this.provider()
+    if (action === 'cancel' || action === 'disconnect') {
+      this.signIn?.abort()
+      this.failed = false
+      if (action === 'disconnect' && this.signIn === undefined) {
+        await store.modifyRecord(key, async current => current?.kind === 'grant' ? undefined : current)
+      }
+      return 'idle'
+    }
+    if (this.signIn !== undefined) return 'pending'
+    const current = await store.readRecord(key)
+    if (action === 'status') return this.failed ? 'failed' : current?.kind === 'grant' ? 'connected' : 'idle'
+    if (action !== 'start' || current?.kind === 'api-key') return 'unavailable'
+    if (this.signIn !== undefined) return 'pending'
+    this.failed = false
+    const controller = new AbortController()
+    this.signIn = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)])
+    const ready = Promise.withResolvers<string>()
+    void service.begin({
+      key, method: 'oauth', signal,
+      interaction: {
+        notify: ({ url }) => {
+          if (url === undefined) return
+          const page = new URL(url)
+          if (page.origin !== 'https://auth.openai.com' || page.pathname !== '/api/accounts/authorize'
+            || page.searchParams.get('client_id') !== 'dynamic_agent_client'
+            || page.searchParams.get('code_challenge_method') !== 'S256') {
+            controller.abort()
+            return
+          }
+          ready.resolve(page.href)
+        },
+        // Only accept the provider's state-checked loopback callback.
+        prompt: prompt => new Promise<string>((_, reject) => {
+          const stop = prompt.signal === undefined ? signal : AbortSignal.any([signal, prompt.signal])
+          if (stop.aborted) reject(stop.reason)
+          else stop.addEventListener('abort', () => { reject(stop.reason) }, { once: true })
+        }),
+      },
+    }).then(result => { this.failed = result.status !== 'authorized' && !controller.signal.aborted },
+      () => { this.failed = !controller.signal.aborted }).finally(() => {
+      this.signIn = undefined
+      ready.resolve(this.failed ? 'failed' : 'idle')
+    })
+    return ready.promise
   }
 
   /** Resolve the optional provider or report how to supply it. */
