@@ -1218,6 +1218,32 @@ describe('renderPwshResult sandbox markers', () => {
     stderr: { text: '', truncated: false },
   }
 
+  it('references only identical Python stacks on desktop, preserving every exception, status and raw result', () => {
+    const stack = 'Traceback (most recent call last):\r\n'
+      + '  File "tests/test_import.py", line 37, in test_import\r\n    run_import(path)\r\n'
+      + '  File "src/ingest.py", line 144, in run_import\r\n    source.read()\r\n'
+    const stderr = Array.from({ length: 28 }, (_, i) => 'ERROR: test_' + i + '\r\n' + (i === 6 ? stack.replace('144', '145') : stack)
+      + 'PermissionError: test directory ' + i + '\r\n').join('') + 'FAILED (errors=28)\r\n'
+    const sample = { ...base, exitCode: 1, stderr: { text: stderr, truncated: false } }
+    vi.stubEnv('KERN_DESKTOP', '0')
+    try {
+      const original = renderPwshResult(sample)
+      vi.stubEnv('KERN_DESKTOP', '1')
+      const rendered = renderPwshResult(sample)
+      expect(rendered.length).toBeLessThan(original.length * .8)
+      expect(rendered).toContain('line 145')
+      expect(rendered.match(/PermissionError: test directory /gu)).toHaveLength(28)
+      expect(rendered).toMatch(/FAILED \(errors=28\)\r\n\[exit code: 1\]$/u)
+      expect(rendered.replace('[Kern++ stack 1]\n', '').replaceAll('[Kern++ same as stack 1]\n', stack)).toBe(original)
+      expect(sample.stderr.text).toBe(stderr)
+      expect(renderPwshResult({ ...sample, exitCode: 0 })).toContain(stderr)
+      expect(renderPwshResult({ ...sample, stderr: { text: stderr, truncated: true } })).toContain(stderr)
+      expect(renderPwshResult({ ...sample, stdout: sample.stderr, stderr: base.stderr })).toContain(stderr)
+      const collision = '[Kern++ stack 1]\n' + stderr
+      expect(renderPwshResult({ ...sample, stderr: { text: collision, truncated: false } })).toContain(collision)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('a denied run reports the denial marker before the exit marker', () => {
     expect(renderPwshResult({ ...base, exitCode: 2, sandbox: { mode: 'read-only', denied: true } }))
       .toBe('out\n[sandbox: file access denied under read-only mode]\n[exit code: 2]')

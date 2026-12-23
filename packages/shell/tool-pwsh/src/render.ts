@@ -14,6 +14,38 @@ import type { ShellSandboxInfo, CollectedOutput } from '@deepseek-ai/dsh-shell'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
 
+// Retain the full first stack and every test name, exception and message. Only
+// identical, complete frame sequences in the same failed stderr stream can refer
+// back to one another. Keep the canonical result and its spill file untouched.
+function repeatedStacks(text: string): string {
+  if (text.length < 4096 || !text.includes('Traceback (most recent call last):') || text.includes('[Kern++ ')) return text
+  const frames = /^Traceback \(most recent call last\):\r?\n(?=  File ")(?:[ \t][^\n]*\n)+(?=[\w.]+:)/gmu
+  const first = new Map<string, { index: number; label?: number }>()
+  const parts: string[] = []
+  let offset = 0
+  let labels = 0
+  for (const match of text.matchAll(frames)) {
+    const stack = match[0]
+    if (stack.length < 128) continue
+    parts.push(text.slice(offset, match.index))
+    const prior = first.get(stack)
+    if (!prior) {
+      first.set(stack, { index: parts.length })
+      parts.push(stack)
+    } else {
+      if (!prior.label) {
+        prior.label = ++labels
+        parts[prior.index] = '[Kern++ stack ' + prior.label + ']\n' + stack
+      }
+      parts.push('[Kern++ same as stack ' + prior.label + ']\n')
+    }
+    offset = match.index + stack.length
+  }
+  if (!labels) return text
+  parts.push(text.slice(offset))
+  return parts.join('')
+}
+
 /* jscpd:ignore-start -- deliberate twin of dsh-tool-bash/render.ts (Agent Note). */
 
 /** Append the truncation notice (with the full-output spill path) to a stream's text. */
@@ -50,7 +82,8 @@ export function renderPwshResult(
   escalationModes: readonly SandboxMode[] = [],
 ): string {
   const out = streamText(result.stdout)
-  const err = streamText(result.stderr)
+  const err = process.env.KERN_DESKTOP === '1' && result.exitCode && !result.stderr.truncated
+    ? repeatedStacks(result.stderr.text) : streamText(result.stderr)
 
   let body = out
   if (err.length > 0) {
