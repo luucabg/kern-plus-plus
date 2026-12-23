@@ -21,6 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from './contract/slots.ts'
 import { GuideBody, type GuideInjected } from './tabs/guide/GuideBody.tsx'
 import { GuideTitle } from './tabs/guide/GuideTitle.tsx'
+import { WorkspaceTools, HeaderTools } from './shell/WorkspaceTools.tsx'
 import { ExpandButton } from './shell/ExpandButton.tsx'
 import { RightbarSeat, type SidebarRightInjected } from './shell/SidebarRight.tsx'
 import { closeWithPaneFocus, openWithPaneFocus } from './shell/close-focus.ts'
@@ -283,6 +284,20 @@ export function apply(ctx: ClientContext): void {
       },
       setPinned: guidePins.setPinned,
     }
+    const toolProps = (sessionId: SessionId) => ({
+      hooks: { shortcuts: guideInjected.hooks.shortcuts, guideEntries: guideInjected.hooks.guideEntries },
+      open: (kind: string) => {
+        if (controller.mounted.getSnapshot() !== sessionId || !tabs.guide().some(entry => entry.kind === kind)) return
+        controller.openTabIn(sessionId, kind, { revealIfOpened: true })
+      },
+    })
+    const kern = process.env.DSH_CLIENT_TITLE === 'Kern++'
+    const disposeTools = kern && ctx.slots.inject('conversation.hero.tools', () => ctx.slots.register({
+      name: 'conversation.hero.tools', inject: toolProps,
+    }, WorkspaceTools))
+    const disposeHeaderTools = kern && ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+      name: 'conversation.session.header.utilities', id: 'workspace-tools', order: 20, inject: toolProps,
+    }, HeaderTools))
     const disposeGuide = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name: 'sidebar.right.pane.tab',
       key: GUIDE_ID,
@@ -303,6 +318,8 @@ export function apply(ctx: ClientContext): void {
       GuideTitle,
     ))
     return () => {
+      if (disposeHeaderTools) disposeHeaderTools()
+      if (disposeTools) disposeTools()
       disposeGuideTitle()
       disposeGuide()
       disposeExpand()

@@ -1,0 +1,55 @@
+.launcher, .compact {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.launcher {
+  padding: 3px var(--dsh-composer-side-clearance) 0;
+  container-type: inline-size;
+}
+.launcher button, .compact button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--kern-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.launcher button:hover, .compact button:hover {
+  background: var(--kern-hover);
+  color: var(--kern-foreground);
+}
+.launcher button:hover svg, .compact button:hover svg { color: var(--kern-accent); }
+.launcher button:active, .compact button:active { background: var(--kern-soft); }
+.keys {
+  display: inline-flex;
+  opacity: .8;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.compact { flex-wrap: nowrap; gap: 2px; }
+.compact button { width: 30px; min-height: 30px; padding: 0; }
+@container (width < 490px) { .keys { display: none; } }
+@container (width < 315px) {
+  .launcher button { font-size: 12px; padding: 4px 6px; gap: 4px; }
+}
+@media (max-width: 1000px) { .compact { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .launcher { animation: revealTools 240ms 55ms var(--kern-ease) backwards; }
+  .launcher svg, .compact svg { transition: transform 165ms var(--kern-ease); }
+  .launcher button:hover svg { transform: translateY(-1px); }
+  .launcher button:active svg { transform: translateY(0); }
+}
+@keyframes revealTools { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

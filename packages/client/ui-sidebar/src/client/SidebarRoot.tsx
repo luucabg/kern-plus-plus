@@ -359,7 +359,7 @@ export function SidebarRoot({
                     {wide
                       ? <IconNewChatOutlineMedium size={14} />
                       : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
-                    {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
+                    {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{process.env.DSH_CLIENT_TITLE === 'Kern++' ? 'New session' : t('session.new')}</span>}
                   </span></span>
                   {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
                     <ShortcutKeys keys={newShortcut.keys} />
@@ -398,7 +398,7 @@ export function SidebarRoot({
               {hasEntryActions && (
                 <PanelMoreMenu
                   wide={wide}
-                  label={t('panels.more')}
+                  label={process.env.DSH_CLIENT_TITLE === 'Kern++' ? 'More tools' : t('panels.more')}
                   entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
                     .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
                   onOpen={openPanel}

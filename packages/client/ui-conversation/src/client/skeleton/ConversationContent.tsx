@@ -180,6 +180,8 @@ export function ConversationContent(props: ConversationContentProps) {
       {hero && heroWorkspaceRow}
       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
       {inputBar}
+      {hero && !inert && props.variant !== 'embedded' && process.env.DSH_CLIENT_TITLE === 'Kern++'
+        && renderSlot('conversation.hero.tools', {})}
     </div>
   )
 

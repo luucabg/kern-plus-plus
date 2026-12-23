@@ -88,6 +88,18 @@ describe('Definition-owned Chat process groups', () => {
     expect(processActivity([{ ...node, data: { root } }]).runningDetail).toBe(expected)
   })
 
+  it.each([
+    ['click', 'Review click'], ['fill', 'Review text entry'], ['capture', 'Review screenshot'],
+    ['inspect', 'Read visible page'], ['scroll', 'Scroll page'],
+  ])('describes a browser %s without exposing control IDs or form data', (action, expected) => {
+    const node = tool('call', 2)
+    const argsRaw = JSON.stringify({ action, target: 'e0f021d3-1', text: 'private form data' })
+    const root = { ...node.data.root, name: 'browser_tab', argsRaw, args: PartialArguments.fromText(argsRaw) }
+    const summary = processActivity([{ ...node, data: { root } }])
+    expect(summary.running).toBe('webFetch')
+    expect(summary.runningDetail).toBe(expected)
+  })
+
   it('names a group by its Context only when no tool or Assistant evidence exists', () => {
     const context: ChatNode<'context'> = {
       key: 'context', id: 'context', kind: 'context', target: 'chat', anchorSeq: 1,

@@ -917,8 +917,8 @@
   }
 }
 
-.root:not(.collapsed) .logoRow { height: 46px; }
-.brandIdentity .brandName { font-size: 19px; font-weight: 650; letter-spacing: -.04em; }
+.root:not(.collapsed) .logoRow { height: 48px; }
+.brandIdentity .brandName { font-size: 19px; font-weight: 650; letter-spacing: -.035em; }
 .root:not(.collapsed) .newSession {
   justify-content: flex-start;
   height: 36px;
@@ -930,7 +930,15 @@
 .root:not(.collapsed) .newSession:hover { background: var(--kern-soft); }
 .root:not(.collapsed) .newSessionContent { justify-content: flex-start; gap: 9px; }
 .root:not(.collapsed) .newSessionShortcut { opacity: 1; color: var(--kern-muted); }
-.root:not(.collapsed) .newSessionRow { margin-block: 4px 10px; }
+.root:not(.collapsed) .newSessionRow { margin-block: 4px 6px; }
 .panelEntryWide .panelRow { gap: 9px; }
 .root .footArea { border-top: 1px solid var(--kern-line); padding-top: 7px; }
 .root .settingsArea { padding-block: 2px; }
+
+.root:not(.collapsed) .newSession { height: 38px; padding-inline: 12px; }
+.root:not(.collapsed) .newSessionContent > svg { color: var(--kern-accent); }
+.root:not(.collapsed) .newSessionShortcut { font-size: 11px; }
+.root .panelRow { font-weight: 450; font-size: 14px; }
+.root .panelRow svg { color: var(--kern-muted); }
+.root .panelRow:hover svg { color: var(--kern-accent); }
+.root:not(.collapsed) .footArea { margin-inline: 6px; }

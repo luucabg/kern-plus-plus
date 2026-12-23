@@ -473,12 +473,19 @@
 }
 
 .root .card:focus-within {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--kern-accent) 48%, var(--kern-line)), 0 0 0 4px var(--kern-focus), var(--kern-shadow);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--kern-accent) 48%, var(--kern-line)), 0 0 0 3px var(--kern-focus), var(--kern-shadow);
 }
 
 .root .input { padding-inline: 18px; font-size: max(15px, 1em); }
 .root .placeholder { inset-inline: 18px; font-size: max(15px, 1em); }
-.hero .input { min-height: 54px; }
+.hero .input { min-height: 64px; }
+.hero .card { padding-top: 15px; }
+.root .placeholder { color: var(--kern-muted); }
+.root .primary:not(:disabled):hover { filter: brightness(1.05); }
+@media (prefers-reduced-motion: no-preference) {
+  .root .primary { transition: background-color 140ms, transform 150ms var(--kern-ease); }
+  .root .primary:not(:disabled):active { transform: scale(.93); }
+}
 .row { padding: 4px 11px 11px; }
 .root .primary:not(:disabled) { background: var(--kern-accent); color: var(--kern-accent-ink); }
 .root .primary:disabled { background: var(--kern-selected); color: var(--kern-muted); opacity: 1; }

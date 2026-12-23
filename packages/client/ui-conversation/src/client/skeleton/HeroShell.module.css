@@ -256,13 +256,13 @@
 .headline {
   flex-direction: column;
   gap: 14px;
-  font-size: clamp(24px, 2.45vw, 32px);
-  font-weight: 580;
+  font-size: clamp(25px, 2.55vw, 34px);
+  font-weight: 595;
   line-height: 1.24;
   letter-spacing: -.032em;
 }
 
-.fishHitbox svg { width: 43px; height: 43px; }
+.fishHitbox svg { width: 46px; height: 46px; }
 @media (prefers-reduced-motion: no-preference) {
   .headline { animation: enter 290ms var(--kern-ease) both; }
   .fishHitbox svg { transition: transform 230ms var(--kern-ease); }

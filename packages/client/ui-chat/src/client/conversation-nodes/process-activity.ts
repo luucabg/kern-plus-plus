@@ -15,7 +15,7 @@ function activity(name: string): RunningProcessActivity {
   if (['bash', 'pwsh', 'exec_command', 'write_stdin'].includes(name) || name.startsWith('terminal_')) return 'commands'
   if (name === 'run_code' || name === 'cua_run_code') return 'code'
   if (name === 'web_search') return 'webSearch'
-  if (name === 'web_fetch') return 'webFetch'
+  if (name === 'web_fetch' || name === 'browser_tab') return 'webFetch'
   if (name === 'subagent' || name.startsWith('subagent_')) return 'subagents'
   if (['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(name)) return 'plan'
   if (name === 'ask_user_question' || name === 'request_user_input') return 'questions'
@@ -117,6 +117,17 @@ function liveReasoningDetail(nodes: readonly ChatNode[]): string {
  * field can arrive; a field still to come is not named early.
  */
 function liveToolDetail(name: string, args: ToolArgs): string {
+  if (name === 'browser_tab') {
+    // Target handles are short-lived. The trusted tab shows the exact target and text at review.
+    switch (args.textPrefix('action', 16) ?? args.value('action')) {
+      case 'inspect': return 'Read visible page'
+      case 'scroll': return 'Scroll page'
+      case 'click': return 'Review click'
+      case 'fill': return 'Review text entry'
+      case 'capture': return 'Review screenshot'
+      default: return 'Browser'
+    }
+  }
   for (const key of LIVE_TOOL_DETAIL_KEYS) {
     if (!args.has(key)) continue
     const detail = key === 'questions'

@@ -106,7 +106,8 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
   const detailed = usePresentation(policy => data?.closed === false && policy.liveProcessDetail)
   const live = useStableLiveProcessTitle({
     activity: data?.summary.running ?? 'thinking',
-    detail: data?.summary.runningDetail ?? '',
+    // Private reasoning stays inside the expanded step, never in the collapsed activity title.
+    detail: process.env.DSH_CLIENT_TITLE === 'Kern++' && data?.summary.running === undefined ? '' : data?.summary.runningDetail ?? '',
     preparing: data?.summary.preparing === true,
     thinking: data === undefined || data.closed || data.summary.running !== undefined ? '' : thinkingTitle(data.summary, t),
   }, data !== undefined && !data.closed)

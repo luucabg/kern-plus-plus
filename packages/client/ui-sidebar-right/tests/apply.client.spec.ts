@@ -29,6 +29,7 @@ import type { createSidebarRightStore } from '../src/client/stores.ts'
 import * as sidebarStores from '../src/client/stores.ts'
 import { RightbarSeat } from '../src/client/shell/SidebarRight.tsx'
 import { RightbarRoot, type RightbarRootInjected } from '../src/client/shell/RightbarRoot.tsx'
+import { WorkspaceTools, HeaderTools } from '../src/client/shell/WorkspaceTools.tsx'
 import { ExpandButton } from '../src/client/shell/ExpandButton.tsx'
 import { GuideBody } from '../src/client/tabs/guide/GuideBody.tsx'
 import { GuideTitle } from '../src/client/tabs/guide/GuideTitle.tsx'
@@ -147,6 +148,10 @@ describe('ui-sidebar-right apply', () => {
       ['rightbar', undefined, undefined, RightbarRoot],
       ['rightbar.session', undefined, 'sidebarRight', RightbarSeat],
       ['conversation.session.header.corner', undefined, 'sidebarRight', ExpandButton],
+      ...process.env.DSH_CLIENT_TITLE === 'Kern++' ? [
+        ['conversation.hero.tools', undefined, undefined, WorkspaceTools],
+        ['conversation.session.header.utilities', undefined, undefined, HeaderTools],
+      ] : [],
       ['sidebar.right.pane.tab', GUIDE_ID, 'sidebarRight', GuideBody],
       ['sidebar.right.pane.tab.title', GUIDE_ID, undefined, GuideTitle],
     ])
@@ -436,7 +441,7 @@ describe('ui-sidebar-right apply', () => {
     expect(dictionaries.size).toBe(0)
     await ctx.plugin({ inject: [...inject], apply }).await()
     expect(ctx.sidebarRightTabs.get('guide')?.id).toBe(GUIDE_ID)
-    expect(registered).toHaveLength(7)
+    expect(registered).toHaveLength(process.env.DSH_CLIENT_TITLE === 'Kern++' ? 9 : 7)
   })
 })
 

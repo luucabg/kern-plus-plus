@@ -438,7 +438,7 @@ export const en = {
   'placeholder.plan': PLAN_NEXT_ACTION_EN,
   'placeholder.default': 'Message or run a task, / commands, @ files or sessions',
   'placeholder.unavailable': 'Session unavailable',
-  'placeholder.hero': 'Describe what you want to build, / commands, @ files or sessions',
+  'placeholder.hero': 'Describe a task, use / for commands or @ to add context',
   'placeholder.workspace': 'Choose a workspace to start',
   'placeholder.steerQueue': 'Cmd/Ctrl+Enter steers all queued messages',
   'input.commands': 'Add files or run commands',

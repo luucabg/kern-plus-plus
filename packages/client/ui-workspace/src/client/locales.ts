@@ -166,7 +166,7 @@ export const en = {
   'draft.workspaceRequired': 'Choose a workspace first.',
   'draft.initializationFailed': 'Could not fill the draft. Please try again shortly.',
   'group.ungrouped': 'Ungrouped',
-  'session.new': 'New Session',
+  'session.new': process.env.DSH_CLIENT_TITLE === 'Kern++' ? 'New session' : 'New Session',
   'session.untitled': 'Untitled',
   'shortcut.noSession': 'Select a session first',
   'shortcut.closeDialog': 'Close the open dialog first',
