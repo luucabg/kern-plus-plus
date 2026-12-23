@@ -37,14 +37,22 @@ function bind() {
 
 let transform: ReturnType<typeof bind> | undefined
 
-/** @param text - plaintext document. @returns a current-user-only envelope on Kern++ for Windows. */
+/**
+ * Prepare the credential document for the configured local store.
+ * @param text - plaintext document.
+ * @returns a current-user envelope when the Windows vault is enabled, otherwise the input.
+ */
 export function seal(text: string): string {
   if (process.platform !== 'win32' || process.env['KERN_WINDOWS_VAULT'] !== '1') return text
   transform ??= bind()
   return prefix + transform(Buffer.from(text), false).toString('base64')
 }
 
-/** @param text - on-disk bytes. @returns decoded text or a failure before any migration can write. */
+/**
+ * Reject a storage format mismatch before a migration can write.
+ * @param text - stored credential document.
+ * @returns the clear document for the current process.
+ */
 export function unseal(text: string): string {
   if (!text.startsWith(prefix)) {
     if (process.platform === 'win32' && process.env['KERN_WINDOWS_VAULT'] === '1') {

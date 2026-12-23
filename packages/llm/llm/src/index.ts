@@ -1240,7 +1240,12 @@ function visibleAssistant(message: Extract<RequestMessage, { role: 'assistant' }
   })
 }
 
-/** A custom provider may retain its name after the user edits its API protocol or server. */
+/**
+ * Handle changes to a custom provider's protocol or server under the same name.
+ * @param messages - history after provider and model filtering.
+ * @param endpointDigest - fingerprint of the current protocol and endpoint.
+ * @returns history without private state from known mismatched endpoints.
+ */
 export function historyForEndpoint(messages: RequestMessage[], endpointDigest: string): RequestMessage[] {
   let filtered: RequestMessage[] | undefined
   for (const [index, message] of messages.entries()) {

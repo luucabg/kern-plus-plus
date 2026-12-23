@@ -13,8 +13,12 @@ type WireAssistant = {
  * Some gateways stream an alternate reasoning field but require reasoning_content on
  * continuation. Match the exact originating route and ordered call ids. Never guess by turn
  * position, use a foreign message, flatten encrypted reasoning or mutate the saved transcript.
+ * @param context - request history filtered for the selected route.
+ * @param provider - destination provider.
+ * @param model - exact destination model.
+ * @returns a payload transformation scoped to unambiguous tool calls on this route.
  */
-export function deepSeekToolReplay(context: PiContext, provider: string, model: string) {
+export function deepSeekToolReplay(context: PiContext, provider: string, model: string): (payload: unknown) => unknown {
   const traces = new Map<string, string | undefined>()
   for (const message of context.messages) {
     if (message.role !== 'assistant') continue
@@ -32,7 +36,7 @@ export function deepSeekToolReplay(context: PiContext, provider: string, model: 
   return (payload: unknown): unknown => {
     const body = payload as { messages?: WireAssistant[] }
     if (!Array.isArray(body.messages) || !traces.size) return payload
-    const messages = body.messages.map(message => {
+    const messages = body.messages.map((message) => {
       if (message.role !== 'assistant' || !message.tool_calls?.length || message.reasoning_opaque !== undefined
         || message.reasoning_details !== undefined) return message
       const trace = traces.get(JSON.stringify(message.tool_calls.map(call => call.id)))

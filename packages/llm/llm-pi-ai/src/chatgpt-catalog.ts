@@ -78,7 +78,10 @@ export class ChatGPTCatalog {
 
   constructor(private readonly models: Models, private readonly read: CredentialStore['read']) {}
 
-  /** Recheck after the SDK resolves its own credentials, before it can dispatch a private continuation. */
+  /**
+   * Recheck the grant after SDK credential resolution and before dispatch.
+   * @param expected - listing that identified the original ChatGPT grant.
+   */
   async assertCurrent(expected: ChatGPTListing): Promise<void> {
     const current = await this.read('openai')
     if (current?.type !== 'oauth' || typeof current['clientId'] !== 'string'
@@ -90,14 +93,18 @@ export class ChatGPTCatalog {
     }
   }
 
-  /** @param signal - cancellation of this caller, independent of concurrent first loads. */
+  /**
+   * Resolve the models available through a direct ChatGPT grant.
+   * @param signal - cancellation of this caller, independent of concurrent first loads.
+   * @returns the current listing or undefined without a usable connection.
+   */
   async list(signal?: AbortSignal): Promise<ChatGPTListing | undefined> {
     signal?.throwIfAborted()
     const result = await this.models.getAuth('openai', signal ? { signal } : {})
       .catch(() => undefined)
     signal?.throwIfAborted()
     const access = result?.auth.apiKey
-    if (!access || result?.source !== 'OAuth') {
+    if (!access || result.source !== 'OAuth') {
       delete this.cached
       return undefined
     }
