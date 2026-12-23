@@ -26,7 +26,9 @@ export const guideEn = {
   guideChatIntro: 'Choose Chat mode when starting a new task that is a conversation: ask a question, talk through an idea, or have it look something up on the web.',
   guideChatExplanation: [
     '### What is included',
-    'A one-sentence system prompt, web search, and link reading. With each message the model is told the date, weekday, and language. Older history is compacted automatically under context pressure; use /compact while the agent is idle to compact it manually. The built-in preset does not load Skills, planning, file tools, or a terminal.',
+    process.env.DSH_CLIENT_TITLE === 'Kern++'
+      ? 'Start a new chat for web research without project tools. Open Browser and choose Share with agent to grant access to one tab. You review each click, fill and screenshot. Press Esc to stop sharing.'
+      : 'Search and open links without loading project tools. The assistant receives the date, weekday and language with each message.',
     '### When to choose it',
     'Use it for conversation and for answers that need current information from the web. It cannot read or change files in the workspace or run commands; choose Standard mode for that work.',
   ].join('\n\n'),

@@ -44,7 +44,7 @@ export type AgentPresetSettingsKey =
 export const en: Record<AgentPresetSettingsKey, string> = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
-  sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
+  sectionIntro: 'Choose which tools the agent can use. Standard mode supports coding. Chat mode keeps the workspace out of the conversation.',
 
   seatHint: 'Choose the agent preset for your new task',
   composerSeatHint: 'Choose the agent preset this task continues with',
@@ -63,7 +63,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
     'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
   presetChatName: 'Chat mode',
   presetChatDescription:
-    'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
+    process.env.DSH_CLIENT_TITLE === 'Kern++'
+      ? 'Ask questions, research links or share a browser tab. Workspace files and terminal commands are unavailable in this mode.'
+      : 'Ask questions, search the web and read links. This mode has no file tools or terminal commands.',
   presetPtcName: 'PTC mode',
   presetPtcDescription:
     'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
