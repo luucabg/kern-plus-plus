@@ -28,6 +28,12 @@ export function UploadRow({ useUpload, useMutation, setEnabled, t }: PropsRuntim
   const upload = useUpload(value => value)
   const busy = useMutation(value => value.busy)
   const onToggle = useCallback((enabled: boolean) => { void setEnabled(enabled) }, [setEnabled])
+  if (process.env.DSH_CLIENT_TITLE === 'Kern++') return <div className={css.row}>
+    <div>
+      <div className={css.title}>Session log uploads disabled</div>
+      <div className={css.description}>Kern++ keeps the session log local. Model requests still include the conversation and relevant tool results.</div>
+    </div>
+  </div>
   return <div className={css.row}>
     <div>
       <div className={css.title}>{t('title')}</div>

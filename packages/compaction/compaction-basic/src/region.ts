@@ -156,12 +156,31 @@ function isAssistantReply(session: Session, event: SessionEvent): boolean {
  * has read, or `undefined` when the surface does not end in such a step. A step
  * with a tool call still lacking its result does not count.
  */
-function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[]): number | undefined {
+function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[], keepUnread: boolean): number | undefined {
   const assistantIdx = surfaceNodes.findLastIndex(seq => isAssistantReply(session, surfaceEvent(session, seq)))
   const resultIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'tool/result')
   if (assistantIdx < 0 || resultIdx < assistantIdx) return undefined
   // oxlint-disable-next-line typescript/no-non-null-assertion
-  return toolPairingBalancedAfter(session, surfaceNodes[resultIdx]!) ? assistantIdx : undefined
+  if (!toolPairingBalancedAfter(session, surfaceNodes[resultIdx]!)) return undefined
+  // A tool result closes the wire pair, not the reasoning chain. Retain every step
+  // in the unfinished turn when a model has supplied native thinking. This also
+  // applies to overflow recovery after the tool-result pruner has run.
+  let start = assistantIdx
+  let turn: number | undefined
+  let thinking = false
+  for (let i = assistantIdx; i >= 0; i--) {
+    const seq = surfaceNodes[i]
+    if (seq === undefined) break
+    const event = surfaceEvent(session, seq)
+    if (event.type !== 'assistant/message') continue
+    turn ??= event.data.turn
+    if (event.data.turn !== turn || !event.data.message.content.some(block => block.type === 'tool-call')) break
+    thinking ||= event.data.message.content.some(block => block.type === 'reasoning')
+    start = i
+  }
+  if (!thinking) return keepUnread ? assistantIdx : undefined
+  const prompt = surfaceNodes[start - 1]
+  return prompt !== undefined && surfaceEvent(session, prompt).type === 'user/message' ? start - 1 : start
 }
 
 /**
@@ -203,7 +222,7 @@ export function selectCompactableRange(
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const firstIdx = systemHead(session, surfaceNodes[0]!) === undefined ? 0 : 1
 
-  const unreadIdx = keepUnread ? unreadStepIndex(session, surfaceNodes) : undefined
+  const unreadIdx = unreadStepIndex(session, surfaceNodes, keepUnread)
   let keepFromIdx = surfaceNodes.length
   let retained = 0
   while (keepFromIdx > firstIdx && (keepFromIdx > (unreadIdx ?? surfaceNodes.length) || retained < retainTokens)) {

@@ -145,7 +145,7 @@ export class BlockAssembler {
       blocks,
       replay: kept === undefined || blocks.length === all.length
         ? envelope
-        : { response: envelope.response, blocks: envelope.blocks.filter((_, position) => kept[position]) },
+        : { ...envelope, blocks: envelope.blocks.filter((_, position) => kept[position]) },
     }
   }
 

@@ -301,6 +301,16 @@ describe('incremental DeepSeek session-log upload', () => {
     expect(hostQueries.collectEnvironment).not.toHaveBeenCalled()
   })
 
+  it('never sends session history from Kern++ Desktop even with a legacy opt-in', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    const { ctx, session } = await harness('desktop-private')
+    session.append('turn/start', { turn: 1 })
+    const read = vi.spyOn(session, 'snapshotEvents')
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })
+    expect(prepared.fields).not.toHaveProperty('dsh_session_log')
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('does not contribute the session log when explicitly disabled', async () => {
     const ctx = new Context()
     contexts.push(ctx)

@@ -19,7 +19,9 @@ import { createModels } from './models.ts'
 
 /** One random installation identifier. Never derive it from a Windows account or project. */
 async function chatGPTLogin(ctx: Context): Promise<{ agentName: string; getDeviceId: () => string }> {
-  const identity = await ctx.credentials.modifyRecord(credentialKey('kern-device', 'chatgpt'),
+  const store = ctx.get('credentials')
+  if (store === undefined) throw new Error('Sign-in needs a local credential store')
+  const identity = await store.modifyRecord(credentialKey('kern-device', 'chatgpt'),
     async current => current ?? { kind: 'grant', payload: randomUUID() })
   const id = identity?.kind === 'grant' ? identity.payload : undefined
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/u.test(id)) throw new Error('Invalid ChatGPT installation identity')

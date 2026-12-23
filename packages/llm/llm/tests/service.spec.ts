@@ -1576,29 +1576,29 @@ describe('LlmRuntime', () => {
     expect(assistant.source.replayState).toEqual({ private: 'state' })
   })
 
-  it('keeps replay state when historical and target providers belong to the same adapter instance', async () => {
+  it.each([
+    { provider: 'historical', model: 'old-model', same: true },
+    { provider: 'target', model: 'old-model', same: false },
+    { provider: 'historical', model: 'new-model', same: false },
+  ])('isolates private replay on a shared adapter for $provider/$model', async ({ provider, model, same }) => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     const adapter = new RecordingAdapter(SCRIPT)
     ctx.llm.registerAdapter(['historical', 'target'], adapter)
     const replayState = { private: 'state' }
-
-    for await (const _chunk of ctx.llm.stream({
-      provider: 'target',
-      model: 'new-model',
-      messages: [createMessage({
-        role: 'assistant',
-        content: [{ type: 'text', text: 'old response' }],
-        source: {
-          kind: 'model',
-          ...{ provider: 'historical', model: 'old-model', replayState },
-        },
-      })],
-    })) { /* drain */ }
-
-    expect(adapter.lastOptions?.messages[0]?.source).toEqual({
-      kind: 'model', provider: 'historical', model: 'old-model', replayState,
+    const original = createMessage({
+      role: 'assistant',
+      content: [{ type: 'reasoning', text: 'private' }, { type: 'text', text: 'visible' }],
+      source: { kind: 'model', provider: 'historical', model: 'old-model', replayState },
     })
+    for await (const _chunk of ctx.llm.stream({ provider, model, messages: [original] })) { /* drain */ }
+    const sent = adapter.lastOptions?.messages[0]
+    expect(sent?.content).toEqual(same ? original.content : original.content.slice(1))
+    expect(sent?.source).toEqual({
+      kind: 'model', provider: 'historical', model: 'old-model', ...same ? { replayState } : {},
+    })
+    expect(original.content).toHaveLength(2)
+    expect(original.source.replayState).toEqual(replayState)
   })
 
   it('strips replay state but preserves provider and model when the target uses a different adapter instance', async () => {

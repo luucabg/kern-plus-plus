@@ -14,7 +14,7 @@ export interface AssistantProviderMetadata {
   /**
    * Lossless-JSON adapter state needed to replay the provider response.
    * `LlmRuntime` exposes it to a target adapter only when that adapter instance
-   * currently owns both this historical provider and the target provider.
+   * currently owns the same provider and model.
    */
   replayState?: unknown
 }

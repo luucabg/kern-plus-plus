@@ -1740,14 +1740,17 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
         turn: 1, step: 1,
         message: createMessage({
           role: 'assistant',
-          content: [{ type: 'text', text: 'hello' }],
+          content: [{ type: 'reasoning', text: 'first\nsecond' }, { type: 'text', text: 'hello' }],
           source: {
             kind: 'model',
             ...{ provider: 'mock', model: 'mock' },
+            replayState: { response: { api: 'openai-completions', provider: 'mock', model: 'mock', stopReason: 'stop' },
+              blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'text' }] },
           },
         }),
         stream: [
-          { type: 'text-chunks', time0: 3, index: 0, dt: [1], texts: ['he', 'llo'] },
+          { type: 'reasoning-chunks', time0: 2, index: 0, dt: [1], texts: ['first', '\nsecond'] },
+          { type: 'text-chunks', time0: 3, index: 1, dt: [1], texts: ['he', 'llo'] },
           { type: 'chunk', time: 5, chunk: { type: 'finish', reason: { kind: 'stop' } } },
         ],
       }, surfaceOp: 'append' },

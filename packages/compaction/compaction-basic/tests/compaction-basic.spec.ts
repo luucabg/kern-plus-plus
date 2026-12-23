@@ -1312,6 +1312,40 @@ describe('pressure measurement and retention', () => {
     expect(checkpointText(session).match(/<recent-messages>\n/g)).toHaveLength(1)
   })
 
+  it('keeps the active multi-step reasoning chain through pressure and overflow compaction', async () => {
+    const ctx = createContext()
+    const session = await conversation(ctx, 2)
+    const previous = session.surface.nodes.at(-1)
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Keep this task' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    for (const step of [1, 2]) {
+      const callId = brandString<ToolCallId>('read-' + step)
+      session.append('step/start', { turn: 3, step })
+      session.append('assistant/message', {
+        stream: [], turn: 3, step,
+        message: createMessage({
+          role: 'assistant',
+          content: [{ type: 'reasoning', text: 'synthetic-' + step }, { type: 'tool-call', id: callId, name: 'read', arguments: '{}' }],
+          source: { kind: 'model', provider: MODEL, model: MODEL },
+        }),
+      }, { surfaceOp: 'append' })
+      session.append('tool/call', { turn: 3, step, callId, name: 'read', arguments: '{}' })
+      session.append('tool/result', { turn: 3, step, message: createToolResultMessage({
+        callId, content: [{ type: 'text', text: 'result' }], isError: false,
+      }) }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: 3, step })
+    }
+    for (const keepUnread of [true, false]) {
+      expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, keepUnread)?.end).toBe(previous)
+    }
+    const compact = service(compactConfig, ctx)
+    const result = await compactIfNeeded(compact, session, 'context-overflow')
+    expect(result).not.toBeNull()
+    const reasoning = session.deriveMessages().flatMap(message => message.content.flatMap(block => block.type === 'reasoning' ? [block.text] : []))
+    expect(reasoning).toEqual(['synthetic-1', 'synthetic-2'])
+  })
+
   it('starts the range after a system head and keeps that node at surface position 0', async () => {
     const ctx = createContext()
     const compact = service(compactConfig, ctx)

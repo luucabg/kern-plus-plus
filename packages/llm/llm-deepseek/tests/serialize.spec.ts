@@ -428,7 +428,12 @@ describe('Messages request conversion', () => {
     const onDegrade = vi.fn()
     const request = serialize(options({ model }), connection, messages, new Map(), () => undefined, onDegrade)
     expect(onDegrade).toHaveBeenCalledExactlyOnceWith('DeepSeek Messages replay: invalid signature')
-    await expect(JSON.stringify(request.messages, null, 2) + '\n').toMatchFileSnapshot('expected/degraded-replay.json')
+    if (model === MODEL) {
+      await expect(JSON.stringify(request.messages, null, 2) + '\n').toMatchFileSnapshot('expected/degraded-replay.json')
+    } else {
+      expect(JSON.stringify(request.messages)).not.toContain('Read the file.')
+      expect(JSON.stringify(request.messages)).toContain('Checking a.')
+    }
     expect(JSON.stringify(restored)).toBe(saved)
   })
 

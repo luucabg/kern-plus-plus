@@ -1026,17 +1026,14 @@ export class LlmRuntime extends TypertRemoteService {
     return registration
   }
 
-  /** Remove replay state whose historical route is owned by another adapter. */
+  /** Only the originating provider and model can receive private assistant state. */
   private forAdapter(options: GenerateOptions, adapter: LlmAdapter): GenerateOptions {
     const messages: RequestMessage[] = options.messages.map((message) => {
       if (message.role !== 'assistant') return message
       const source = message.source
-      if (source.replayState === undefined) return message
-      if (this.adapters.get(source.provider)?.adapter === adapter) return message
-      return freezeMessage({
-        ...message,
-        source: { kind: 'model', provider: source.provider, model: source.model },
-      })
+      if (source.provider === options.provider && source.model === options.model
+        && this.adapters.get(source.provider)?.adapter === adapter) return message
+      return visibleAssistant(message)
     })
     if (messages.every((message, index) => message === options.messages[index])) return options
     const filtered = { ...options, messages }
@@ -1172,8 +1169,7 @@ export class LlmRuntime extends TypertRemoteService {
 
   /**
    * Stream one model call as raw chunks (token-level deltas). Replay state is
-   * retained only when the same adapter instance owns its historical provider
-   * and the target provider. Final adapter selection remains fixed through
+   * retained only for the originating provider, model and adapter. Final adapter selection remains fixed through
    * asynchronous exact-model resolution and dispatch. Adapter selection,
    * dispatch, and iteration failures become terminal `error` or `aborted`
    * finish chunks; middleware, nested-call, cleanup, and consumer failures
@@ -1231,6 +1227,31 @@ interface PreparedDispatch {
   readonly config: LlmCallConfig
   readonly modelInfo: LlmResolvedModelInfo
   readonly dispatch: (options: GenerateOptions) => AsyncIterable<StreamChunk>
+}
+
+/** Remove reasoning and adapter metadata without mutating durable history or breaking tool pairs. */
+function visibleAssistant(message: Extract<RequestMessage, { role: 'assistant' }>): RequestMessage {
+  const { source, content } = message
+  if (source.replayState === undefined && !content.some(block => block.type === 'reasoning')) return message
+  return freezeMessage({
+    ...message,
+    content: content.filter(block => block.type !== 'reasoning'),
+    source: { kind: 'model', provider: source.provider, model: source.model },
+  })
+}
+
+/** A custom provider may retain its name after the user edits its API protocol or server. */
+export function historyForEndpoint(messages: RequestMessage[], endpointDigest: string): RequestMessage[] {
+  let filtered: RequestMessage[] | undefined
+  for (const [index, message] of messages.entries()) {
+    if (message.role !== 'assistant') continue
+    const state = message.source.replayState
+    if (typeof state !== 'object' || state === null || !('endpointDigest' in state)) continue
+    if (state.endpointDigest === endpointDigest) continue
+    filtered ??= messages.slice()
+    filtered[index] = visibleAssistant(message)
+  }
+  return filtered ?? messages
 }
 
 export default LlmRuntime

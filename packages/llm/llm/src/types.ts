@@ -478,6 +478,8 @@ export interface LlmResolvedModelInfo extends LlmModelInfo {
  * with stored content without reading either half.
  */
 export interface ReplayEnvelope {
+  /** Fingerprint of the API and endpoint, never a URL or credential. Absent in legacy sessions. */
+  endpointDigest?: string
   /** Response-level adapter-private metadata (ids, native stop reason). */
   response: unknown
   /**

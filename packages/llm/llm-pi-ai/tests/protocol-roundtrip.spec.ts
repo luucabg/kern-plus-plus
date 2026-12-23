@@ -145,6 +145,36 @@ it('replays indexed reasoning details after a signature-only Chat Completions de
   }))
 })
 
+it('withholds native state if a custom profile points at a different server after restart', async () => {
+  vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'fixture-key')
+  const api = 'openai-completions'
+  const source = await mockServer([{ events: frames(api, true) }])
+  const target = await mockServer([{ events: frames(api) }])
+  const connect = async (baseURL: string) => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: {
+      gateway: { api, baseURL, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', models: [{ id: 'model' }] },
+    } })
+    return ctx
+  }
+  const options = { provider: 'gateway', model: 'model', tools: [tool] }
+  const question = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Look up both values.' }] })
+  const { message } = await assemble(await connect(source.url), { ...options, messages: [question] })
+  const results = message.content.filter(block => block.type === 'tool-call').map(call =>
+    createToolResultMessage({ callId: call.id, content: [{ type: 'text', text: 'value' }], isError: false }))
+  const saved = JSON.stringify([question, message, ...results])
+  expect(saved).toContain('source reasoning')
+  expect(saved).not.toContain(source.url)
+  const restored = JSON.parse(saved) as Message[]
+  await assemble(await connect(target.url), { ...options, messages: restored })
+  expectToolPairs(target.requests[0], api)
+  expect(JSON.stringify(target.requests[0])).not.toContain('source reasoning')
+  expect(JSON.stringify(target.requests[0])).not.toContain('gemini-signature')
+  expect(JSON.stringify(restored)).toBe(saved)
+})
+
 describe('protocol history round trips', () => {
   it.each(pairs)('$a → $b → $a preserves saved content and restores native replay', async ({ a, b }) => {
     vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'test-key')

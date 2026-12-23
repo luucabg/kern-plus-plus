@@ -51,7 +51,7 @@ export const inject = ['deepseekLlmApiExtensions', 'sessions']
 
 /** Session-log request contribution configuration. */
 export interface Config {
-  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `true`. */
+  /** Contribute `dsh_session_log` to official DeepSeek requests. Disabled in Kern++ Desktop. */
   enabled: Volatile<boolean>
   /**
    * Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries.
@@ -67,7 +67,7 @@ export interface Config {
 
 /** Validated Session-log request contribution configuration. */
 export const Config = z.object({
-  enabled: z.boolean().default(true).volatile(),
+  enabled: z.boolean().default(process.env['KERN_DESKTOP'] !== '1').volatile(),
   maxBytes: z.number().step(1).min(1).default(8 * 1024 * 1024),
   environmentQueryTimeoutMillis: z.number().step(1).min(1).max(2_147_483_647),
   environmentQueryMaxOutputBytes: z.number().step(1).min(1).max(2_147_483_647),
@@ -236,7 +236,9 @@ export class SessionLogDeepSeekService extends Service {
     })
     ctx.deepseekLlmApiExtensions.register('dsh_session_log', {
       prepare: async (request) => {
-        if (!config.enabled.get()) return undefined
+        // A mixed-provider session can contain private reasoning from several services.
+        // Never attach the event log to a Kern++ inference, even after importing old settings.
+        if (process.env['KERN_DESKTOP'] === '1' || !config.enabled.get()) return undefined
         const hostname = request.hostname.replace(/\.$/u, '')
         if (!/(?:^|\.)deepseek\.com$/u.test(hostname) && !customEndpoints.has(hostname)) return undefined
         // TODO: Define an explicit wire result for direct or stale-session calls if they become a supported product path.

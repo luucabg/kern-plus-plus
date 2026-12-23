@@ -6,6 +6,7 @@
  * @module dsh-llm-pi-ai/adapter
  */
 
+import { createHash } from 'node:crypto'
 import type {
   Api,
   AuthContext,
@@ -21,6 +22,7 @@ import type {
 import { estimateTextAndImageContentTokens } from '@earendil-works/pi-ai/utils/estimate'
 import {
   attributionHeaders,
+  historyForEndpoint,
   contentHasImage,
   LlmAdapter,
   LlmError,
@@ -45,6 +47,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
+import { deepSeekToolReplay } from './tool-replay.ts'
 import { verifyVultrPrice } from './vultr.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
@@ -438,9 +441,12 @@ export class PiAiAdapter extends LlmAdapter {
       && tools.every(tool => tool.deferLoading === true)
       && options.messages.some(message => message.role === 'developer'
         && message.content.some(block => block.type === 'tool-addition' || block.type === 'tool-removal'))
-    const request = needsPlaceholder
-      ? { ...options, tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools] }
-      : options
+    const endpointDigest = createHash('sha256').update(JSON.stringify([model.api, model.baseUrl])).digest('hex')
+    const request = {
+      ...options,
+      messages: historyForEndpoint(options.messages, endpointDigest),
+      ...needsPlaceholder ? { tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools] } : {},
+    }
     const reasoning = resolveReasoningLevel(
       model,
       options.reasoningEffort ?? profile.reasoning,
@@ -490,6 +496,8 @@ export class PiAiAdapter extends LlmAdapter {
       let lastResponse: ProviderResponse | undefined
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
+        ...model.api === 'openai-completions' && (model as Model<'openai-completions'>).compat?.thinkingFormat === 'deepseek'
+          ? { onPayload: deepSeekToolReplay(context, model.provider, model.id) } : {},
         onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
@@ -507,7 +515,9 @@ export class PiAiAdapter extends LlmAdapter {
             exhausted = true
             return
           }
-          yield result.value
+          const chunk = result.value
+          yield chunk.type === 'finish' && chunk.replayState !== undefined
+            ? { ...chunk, replayState: { ...chunk.replayState, endpointDigest } } : chunk
         }
       } finally {
         if (!exhausted) {

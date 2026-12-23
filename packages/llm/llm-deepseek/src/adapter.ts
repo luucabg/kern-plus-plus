@@ -1,6 +1,7 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
-import { attributionHeaders, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
+import { createHash } from 'node:crypto'
+import { attributionHeaders, historyForEndpoint, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
@@ -78,12 +79,16 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
     using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, 'MESSAGES_IDLE')
     const reading: ResponseInFlight = { identity: {} }
-    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() }, reading)
+    const endpointDigest = createHash('sha256').update(JSON.stringify(['deepseek-messages', connection.baseURL])).digest('hex')
+    const scoped = { ...options, messages: historyForEndpoint(options.messages, endpointDigest) }
+    const iterator = this.request(scoped, connection, watchdog.signal, () => { watchdog.pulse() }, reading)
     try {
       while (true) {
         const next = await watchdog.next(iterator)
         if (next.done) return
-        yield next.value
+        const chunk = next.value
+        yield chunk.type === 'finish' && chunk.replayState !== undefined
+          ? { ...chunk, replayState: { ...chunk.replayState, endpointDigest } } : chunk
       }
     } catch (error) {
       const { identity } = reading

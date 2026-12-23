@@ -32,7 +32,7 @@ function assistant(message: Message, provider: string, model: string, onReplayDe
   return message.content.flatMap((block, index): WireBlock | WireBlock[] => {
     switch (block.type) {
       case 'text': return block.text.length === 0 ? [] : { type: 'text', text: block.text }
-      case 'reasoning': return !sameProvider ? [] : {
+      case 'reasoning': return !sameProvider || message.source.model !== model ? [] : {
         type: 'thinking', thinking: block.text,
         ...replay?.[index]?.signature === undefined ? {} : { signature: replay[index].signature },
       }
