@@ -92,7 +92,7 @@ it('draws one named panel per capture at its record and raises a pressed panel w
 it('names the close button after the window and dismisses it', () => {
   const f = setup([{ ...streaming('a'), active: true }])
   expect(screen.getByText('App · a · Operating')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Close App · a' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Hide preview of App · a. The task will keep running.' }))
   expect(f.dismiss).toHaveBeenCalledWith(f.windows.getSnapshot()[0])
 })
 
@@ -103,7 +103,7 @@ it('shows a starting capture as loading and a failed capture with its reason and
   const states = [failed('c', 'screen-recording-required'), failed('d', 'capture-unavailable'), failed('e', 'capture-failed')]
   const f = setup([{ id: brandString<AppCastId>('a'), active: true, status: 'starting' }, ...states])
   expect(panel('Application cast').getAttribute('aria-busy')).toBe('true')
-  expect(screen.getByRole('button', { name: 'Close Application cast' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Hide preview of Application cast. The task will keep running.' })).toBeTruthy()
   for (const title of ['c', 'd', 'e']) expect(placement(panel(`App · ${title}`)).slice(2)).toEqual(['360px', '202.5px'])
   const alert = (title: string) => within(panel(`App · ${title}`)).getByRole('alert')
   expect(alert('c').textContent).toContain('Allow Screen Recording for DSH Computer Use')

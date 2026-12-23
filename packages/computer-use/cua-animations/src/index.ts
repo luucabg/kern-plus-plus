@@ -1,6 +1,6 @@
 /**
  * Shows where Computer Use operates: a border around each operated window and a pointer that plays each mouse,
- * scroll and element operation before its input is posted. The drawing runs in the animator, a process that this
+ * scroll and element operation. Kern++ only draws pointer cues after confirmed dispatch. The drawing runs in the animator, a process that this
  * plugin starts from the executable its own native build leaves in the package.
  *
  * @module @deepseek-ai/dsh-cua-animations
@@ -58,17 +58,20 @@ export function apply(ctx: Context, config: Config): void {
   const pauses = new Map<SessionId, Set<AgentPauseId>>()
   // Owners whose last pause ended due to cancellation keep their paused look until `clear` or a new operation.
   const pendingUnpause = new Set<SessionId>()
+  const copy = () => process.env['KERN_DESKTOP'] === '1'
+    ? { automating: 'Kern++ is working', automatingShort: 'Kern++', paused: 'Kern++ is paused', pausedShort: 'Paused' }
+    : HINT_COPY[locale]
   const configureMessage = (): AnimatorMessage => ({
     method: 'configure',
     reducedMotion,
-    defaultHint: HINT_COPY[locale].automating,
-    defaultShortHint: HINT_COPY[locale].automatingShort,
+    defaultHint: copy().automating,
+    defaultShortHint: copy().automatingShort,
   })
   const pausedHintMessage = (owner: SessionId): AnimatorMessage => ({
     method: 'hint',
     owner,
-    text: HINT_COPY[locale].paused,
-    shortText: HINT_COPY[locale].pausedShort,
+    text: copy().paused,
+    shortText: copy().pausedShort,
     paused: true,
   })
   const applyLocale = (tag: string | undefined): void => {
@@ -126,7 +129,7 @@ export function apply(ctx: Context, config: Config): void {
     return animator.request(message)
   }
   ctx.effect(() => () => animator.dispose(), 'dsh-cua-animations.animator')
-  ctx.on('cua/operation-prepare', ({ sessionId, windowId, input }) => {
+  ctx.on('cua/operation-prepare', ({ sessionId, windowId, input, posted }) => {
     if (input === undefined) return
     switch (input.type) {
       case 'pointer': {
@@ -134,7 +137,12 @@ export function apply(ctx: Context, config: Config): void {
         if (windowId === undefined) return
         flushUnpause(sessionId)
         const pointer = { x: input.x, y: input.y, gesture: input.gesture }
-        return send({ method: 'point', owner: sessionId, window: windowId, pointer, timeoutMs: config.timeoutMs })
+        const point = (): Promise<void> => send({ method: 'point', owner: sessionId, window: windowId, pointer, timeoutMs: config.timeoutMs })
+        if (!posted) return point()
+        // The helper first validates the destination, then reports whether it actually posted input.
+        // Animation runs beside subsequent agent work. Failed calls cannot generate a click pulse.
+        void posted.then(success => success ? point() : undefined).catch(failed)
+        return
       }
       case 'key':
       case 'text':

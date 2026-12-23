@@ -248,3 +248,41 @@
     animation: none;
   }
 }
+
+/* The frame tracks actual stream and dispatch state. The image stays unobscured. */
+.panel[data-streaming] .surface {
+  box-shadow: 0 0 0 1px var(--kern-line), 0 12px 35px -10px #1f163d40, 0 3px 8px #211d3914;
+}
+
+.panel[data-streaming] .surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1.5px #9078fe, inset 12px 10px 24px -11px #869cffaa, inset -12px -10px 24px -12px #b991ff9c;
+  opacity: .32;
+}
+
+.panel[data-streaming][data-active] .surface::after { opacity: 1; }
+.panel[data-streaming] .caption::before {
+  content: '';
+  display: inline-block;
+  vertical-align: 1px;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 7px;
+  border-radius: 100%;
+  background: var(--kern-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel { animation: revealPreview 180ms var(--kern-ease); }
+  .panel[data-streaming] .surface::after { transition: opacity 380ms ease-out; }
+  .panel[data-streaming][data-active] .surface::after { transition-duration: 55ms; }
+}
+
+@keyframes revealPreview {
+  from { opacity: 0; transform: scale(.98) translateY(3px); }
+  to { opacity: 1; transform: none; }
+}

@@ -114,6 +114,8 @@ export function Panel({
       aria-label={label}
       aria-busy={state.status === 'starting'}
       data-returning={returning || undefined}
+      data-streaming={state.status === 'streaming' || undefined}
+      data-active={state.active || undefined}
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, zIndex: depth }}
       onPointerDown={() => { raise(state.id) }}
       onTransitionEnd={(event) => { if (event.target === event.currentTarget) setReturning(false) }}
@@ -138,7 +140,7 @@ export function Panel({
         <span className={css.caption}>{label}{state.active && <> · {t('active')}</>}</span>
       </div>
       {CORNERS.map(corner => <div key={corner} className={css.corner} data-corner={corner} onPointerDown={press(corner)} />)}
-      <button type="button" className={css.close} aria-label={t('close', { name: label })} onClick={() => { dismiss(state) }}>
+      <button type="button" className={css.close} title={t('close', { name: label })} aria-label={t('close', { name: label })} onClick={() => { dismiss(state) }}>
         <IconCloseOutlineRegular size={16} />
       </button>
     </section>

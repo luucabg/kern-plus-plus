@@ -34,11 +34,11 @@ internal sealed class FeedbackPointer : Canvas
     private readonly (Brush Fill, Brush Stroke) bright = Paint(1.18);
     /// Press glow gradients in artwork units, where the head is (0, 0) and the tail (26, 26).
     private readonly LinearGradientBrush sheen =
-        new(Stops((0, Tint(156, 203, 255, 0)), (.29, Tint(184, 220, 255, .55)), (.5, Tint(230, 243, 255)),
-                  (.71, Tint(184, 220, 255, .55)), (1, Tint(156, 203, 255, 0))))
+        new(Stops((0, Tint(168, 183, 255, 0)), (.29, Tint(199, 193, 255, .55)), (.5, Tint(245, 240, 255)),
+                  (.71, Tint(199, 193, 255, .55)), (1, Tint(168, 183, 255, 0))))
         { MappingMode = BrushMappingMode.Absolute };
     private readonly LinearGradientBrush flash =
-        new(Stops((0, Tint(230, 243, 255)), (.55, Tint(184, 220, 255, .85)), (1, Tint(156, 203, 255, .55))),
+        new(Stops((0, Tint(245, 240, 255)), (.55, Tint(199, 193, 255, .85)), (1, Tint(168, 183, 255, .55))),
             new Point(), new Point(26, 26))
         { MappingMode = BrushMappingMode.Absolute };
     private readonly TranslateTransform sweep = new();
@@ -48,8 +48,8 @@ internal sealed class FeedbackPointer : Canvas
     {
         StrokeThickness = 1.25,
         Opacity = 0,
-        Stroke = new SolidColorBrush(Color.FromArgb(82, 78, 133, 211)),
-        Fill = new SolidColorBrush(Color.FromArgb(20, 106, 163, 233))
+        Stroke = new SolidColorBrush(Color.FromArgb(82, 110, 77, 219)),
+        Fill = new SolidColorBrush(Color.FromArgb(20, 145, 117, 244))
     };
     private readonly List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> playing = [];
     private bool placed, breathing;
@@ -77,7 +77,7 @@ internal sealed class FeedbackPointer : Canvas
         Color Tone(double red, double green, double blue) =>
             Tint(red * brightness, green * brightness, blue * brightness);
         return (new LinearGradientBrush(
-                    Stops((0, Tone(40, 85, 161)), (.6, Tone(57, 114, 203)), (1, Tone(96, 150, 228))), new Point(1, 1),
+                    Stops((0, Tone(67, 45, 154)), (.6, Tone(105, 73, 217)), (1, Tone(138, 117, 255))), new Point(1, 1),
                     new Point(28, 33))
                 { MappingMode = BrushMappingMode.Absolute },
                 new SolidColorBrush(Tone(240, 246, 255)));
@@ -100,11 +100,11 @@ internal sealed class FeedbackPointer : Canvas
         {
             Effect = new DropShadowEffect
             {
-                Color = Color.FromRgb(5, 14, 35),
+                Color = Color.FromRgb(32, 16, 77),
                 Direction = 270,
                 ShadowDepth = .6,
-                BlurRadius = 1.5,
-                Opacity = .15
+                BlurRadius = 2.5,
+                Opacity = .29
             }
         };
         art.Children.Add(rim);
@@ -214,7 +214,7 @@ internal sealed class FeedbackPointer : Canvas
         Sway(3.41, 5.27, 5.42, drift[2], TranslateTransform.YProperty);
     }
 
-    /// Travel in a straight line to `end` and return the seconds until the tip arrives; a drag slide lasts
+    /// Travel to `end` on a gentle arc for free motion or a straight line for drags and return the seconds until the tip arrives; a drag slide lasts
     /// its requested `dragMs`. The first placement and moves under half a pixel are immediate.
     internal double Move(Point end, int? dragMs = null)
     {
@@ -227,12 +227,33 @@ internal sealed class FeedbackPointer : Canvas
         (position.X, position.Y) = (end.X, end.Y);
         motion = null;
         var seconds = PointerMotion.Duration((end - new Point(from.X, from.Y)).Length, dragMs);
+        if (dragMs is null)
+            seconds = Math.Min(.24, seconds * .52);
         if (!placed || seconds == 0)
         {
             placed = true;
             return 0;
         }
         var samples = PointerMotion.Trajectory(from.X, from.Y, end.X, end.Y, seconds, from.Angle, from.Spin, from.Axial);
+        // Bend the shorter axis slightly while keeping the curve inside both endpoints.
+        // A drag follows the native path exactly. Retargeting samples this same curved path.
+        if (dragMs is null)
+        {
+            var dx = end.X - from.X;
+            var dy = end.Y - from.Y;
+            if (Math.Min(Math.Abs(dx), Math.Abs(dy)) > 8)
+            {
+                var horizontal = Math.Abs(dx) >= Math.Abs(dy);
+                var bend = Math.Clamp((horizontal ? dy : dx) * .14, -18, 18);
+                for (var i = 1; i < samples.Count - 1; i++)
+                {
+                    var p = samples[i];
+                    var u = Math.Clamp(horizontal ? (p.X - from.X) / dx : (p.Y - from.Y) / dy, 0, 1);
+                    var arc = 4 * u * (1 - u) * bend;
+                    samples[i] = horizontal ? p with { Y = p.Y + arc } : p with { X = p.X + arc };
+                }
+            }
+        }
         motion = (now, samples);
         var frames = samples.Where((_, index) => index % 2 == 0 || index == samples.Count - 1).ToArray();
         DoubleAnimationUsingKeyFrames Track(Func<PointerMotion.Sample, double> value) =>
@@ -275,10 +296,10 @@ internal sealed class FeedbackPointer : Canvas
         {
             Data = circle,
             Fill = new RadialGradientBrush(
-                Stops((0, Tint(106, 163, 233, .068)), (.7, Tint(78, 133, 211, .036)), (1, Tint(78, 133, 211, 0))))
+                Stops((0, Tint(145, 117, 244, .068)), (.7, Tint(110, 77, 219, .036)), (1, Tint(110, 77, 219, 0))))
         };
         var soft = new Path { Data = circle, StrokeThickness = 3.4, Stroke = new SolidColorBrush(Tint(142, 191, 248, .112)) };
-        var crisp = new Path { Data = circle, StrokeThickness = 1.2, Stroke = new SolidColorBrush(Tint(78, 133, 211, .40)) };
+        var crisp = new Path { Data = circle, StrokeThickness = 1.2, Stroke = new SolidColorBrush(Tint(110, 77, 219, .40)) };
         var host = new Canvas();
         foreach (var part in new[] { fill, soft, crisp })
             host.Children.Add(part);
@@ -302,7 +323,7 @@ internal sealed class FeedbackPointer : Canvas
         Y1 = from.Y,
         X2 = to.X,
         Y2 = to.Y,
-        Stroke = new SolidColorBrush(Tint(106, 163, 233, .95 * .72)),
+        Stroke = new SolidColorBrush(Tint(145, 117, 244, .95 * .72)),
         StrokeThickness = 1.6,
         // WPF measures dashes in stroke widths.
         StrokeDashArray = [5 / 1.6, 4 / 1.6]
@@ -374,7 +395,7 @@ internal sealed class FeedbackPointer : Canvas
             return;
         var trace = new Canvas { Opacity = 0 };
         trace.Children.Add(Trace(at, end));
-        trace.Children.Add(new Path { Data = new EllipseGeometry(at, 4, 4), Fill = new SolidColorBrush(Tint(78, 133, 211, .95)) });
+        trace.Children.Add(new Path { Data = new EllipseGeometry(at, 4, 4), Fill = new SolidColorBrush(Tint(110, 77, 219, .95)) });
         effects.Children.Add(trace);
         var show = Frames([0, .26], [1, 1]);
         show.BeginTime = Span(.2);

@@ -25,11 +25,13 @@
 
 .travel {
   transform: var(--at);
-  animation: approach var(--travel) cubic-bezier(0.2, 0, 0.2, 1) var(--begin) backwards;
+  animation: approach var(--travel) linear var(--begin) backwards;
 }
 
 @keyframes approach {
-  from { transform: var(--from); }
+  from { transform: var(--from); animation-timing-function: cubic-bezier(.33, 0, .66, .52); }
+  46% { transform: var(--mid); animation-timing-function: cubic-bezier(.33, .55, .65, 1); }
+  to { transform: var(--at); }
 }
 
 .slide {
@@ -80,12 +82,13 @@
   left: -21px;
   width: 42px;
   height: 42px;
-  border: 2px solid var(--dsw-alias-trajectory-accent);
+  border: 2px solid var(--kern-accent, var(--dsw-alias-trajectory-accent));
   box-sizing: border-box;
   border-radius: 50%;
   corner-shape: round;
   opacity: 0;
-  animation: ripple 680ms ease-out var(--contact);
+  background: color-mix(in srgb, var(--kern-accent, var(--dsw-alias-trajectory-accent)) 14%, transparent);
+  animation: ripple 480ms ease-out var(--contact);
 }
 
 .ripple + .ripple {
@@ -98,7 +101,7 @@
 }
 
 .trace {
-  stroke: var(--dsw-alias-trajectory-accent);
+  stroke: var(--kern-accent, var(--dsw-alias-trajectory-accent));
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
   opacity: 0;

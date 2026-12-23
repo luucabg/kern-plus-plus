@@ -5,7 +5,7 @@ cbuffer BorderParameters : register(b0) {
     uint2 atlas;     // 2D placement origin inside the composition surface
     float4 window;   // logical width, height, corner radius and scale
     float seconds;     // time since the border appeared
-    float blend_ratio; // 0 = cobalt (running), 1 = cool mist gray (paused)
+    float blend_ratio; // 0 = iris (running), 1 = cool mist gray (paused)
 };
 
 struct BorderVertex {

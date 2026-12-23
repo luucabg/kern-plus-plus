@@ -52,6 +52,16 @@ it.each(['x64', 'arm64'] as const)('publishes source output for %s even when tha
   expect(f.handle.waitForExit).toHaveBeenCalledOnce()
 })
 
+it('uses only the prepared helper in the Kern++ desktop runtime', async () => {
+  const f = await fixture(true)
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  expect(await prepareNativeExecutable(f.spec)).toBe(f.executable)
+  await rm(f.executable)
+  await expect(prepareNativeExecutable(f.spec)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(f.spawn).not.toHaveBeenCalled()
+})
+
 it('rejects missing published output without falling back to local or another architecture', async () => {
   const f = await fixture(true)
   await rm(f.executable)

@@ -67,6 +67,8 @@ export type CuaOperationInput =
 
 /** A submitted operation that passed the native helper's checks and is about to act. */
 export interface CuaOperationPrepareEvent {
+  /** Optional dispatch receipt for asynchronous visual feedback. Never await inside a prepare listener. */
+  readonly posted?: Promise<boolean>
   /** Session whose Agent submitted the operation. */
   readonly sessionId: Agent['id']
   /** Operation named by the native request. */

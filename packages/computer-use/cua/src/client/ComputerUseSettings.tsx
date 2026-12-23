@@ -9,6 +9,8 @@ import previewZh from './assets/preview.zh.svg'
 
 /** @param props Active language and plugin preview renderer. @returns The localized feature image in the detail header. */
 export function ComputerUsePreview(props: PropsLocale<'cuaPermissions'> & PropsRenderFactories & { chinese: () => boolean }) {
+  // Keep the live permission controls above the fold in the desktop edition.
+  if (process.env.DSH_CLIENT_TITLE === 'Kern++') return null
   return <div data-detail-document>
     {props.renderFactorySlot('plugins.detail.preview', {
       title: props.t('computerUse'),

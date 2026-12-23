@@ -65,6 +65,25 @@ async function fixture() {
   return { ctx, p, warn, plugin, submit, disposed, turnEnded }
 }
 
+test('desktop feedback never blocks submission or shows a failed action', async () => {
+  const { ctx, p } = await fixture()
+  const posted = Promise.withResolvers<boolean>()
+  let submitted = false
+  const prepared = ctx.parallel('cua/operation-prepare', { ...input, posted: posted.promise })
+    .then(() => { submitted = true })
+  await new Promise(resolve => setImmediate(resolve))
+  expect(submitted).toBe(true)
+  expect(p.specs).toEqual([])
+  posted.resolve(false)
+  await prepared
+  expect(p.specs).toEqual([])
+  await ctx.parallel('cua/operation-prepare', { ...input, posted: Promise.resolve(true) })
+  const animator = await p.animator(0)
+  expect(await animator.at(1)).toMatchObject({ method: 'point', pointer })
+  animator.answer(1)
+  animator.answer(2)
+})
+
 test('the prepared operation waits for the animator to answer its pointer instruction', async () => {
   const { ctx, p } = await fixture()
   let prepared = false

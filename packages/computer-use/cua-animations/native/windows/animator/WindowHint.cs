@@ -16,7 +16,7 @@ using VerticalAlignment = System.Windows.VerticalAlignment;
 
 namespace DeepSeek.Cua.Animations;
 
-/// Standalone borderless diagonal-sheen pill floating above the bottom window rim (cobalt while automating,
+/// Standalone borderless diagonal-sheen pill floating above the bottom window rim (iris while automating,
 /// cool mist gray while paused). Driven by `HintPresence` (the running pill hides after 10 s while the border remains;
 /// the paused pill stays until resumed or the border leaves); its entrance is baked into WPF keyframes aligned to
 /// `border_arrival(0)` in `BorderColor.h`, so the STA thread ticks only until the entrance ends.
@@ -49,7 +49,7 @@ internal sealed class WindowHint : Canvas
     internal const double AppearDelay = 0.36725;
     /// Seconds the pill takes to rise and fade in after the strokes meet.
     internal const double EmergeDuration = 0.44;
-    /// Seconds the internal cobalt surge sheen lasts, matching the border surge in `BorderColor.h`.
+    /// Seconds the internal iris surge sheen lasts, matching the border surge in `BorderColor.h`.
     internal const double SurgeDuration = 0.70;
     /// Seconds the running/paused palette transition lasts, matching `BorderLighting.PaletteTransition`.
     internal const double PaletteTransition = BorderLighting.PaletteTransition;
@@ -60,17 +60,17 @@ internal sealed class WindowHint : Canvas
         internal static readonly State Automating = new(null, null, false);
     }
 
-    private static readonly Color RunningShadowColor = Color.FromRgb(18, 46, 118);
+    private static readonly Color RunningShadowColor = Color.FromRgb(39, 20, 112);
     private static readonly Color PausedShadowColor = Color.FromRgb(24, 30, 38);
-    private static readonly Color RunningLabelShadowColor = Color.FromRgb(20, 52, 128);
+    private static readonly Color RunningLabelShadowColor = Color.FromRgb(52, 35, 122);
     private static readonly Color PausedLabelShadowColor = Color.FromRgb(22, 26, 34);
-    // Borderless 112 deg cobalt diagonal sheen echoing BorderColor.h's mid -> base -> mid sweep.
+    // Borderless 112 deg iris diagonal sheen echoing BorderColor.h's mid -> base -> mid sweep.
     private static readonly Brush RunningFill = Freeze(new LinearGradientBrush(
         new GradientStopCollection
         {
-            new(Tint(76, 142, 242, 0.88), 0),
-            new(Tint(44, 106, 220, 0.91), 0.52),
-            new(Tint(70, 136, 239, 0.88), 1),
+            new(Tint(98, 97, 226, 0.95), 0),
+            new(Tint(80, 55, 190, 0.97), 0.52),
+            new(Tint(110, 75, 201, 0.94), 1),
         },
         new Point(0, 0.30),
         new Point(1, 0.70)));
@@ -88,8 +88,8 @@ internal sealed class WindowHint : Canvas
         new GradientStopCollection
         {
             new(Tint(196, 226, 255, 0.42), 0),
-            new(Tint(107, 169, 250, 0.12), 0.60),
-            new(Tint(107, 169, 250, 0), 0.86),
+            new(Tint(136, 178, 255, 0.12), 0.60),
+            new(Tint(136, 178, 255, 0), 0.86),
         })
     {
         Center = new Point(0.5, 1.08),

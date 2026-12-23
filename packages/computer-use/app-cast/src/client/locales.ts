@@ -6,7 +6,7 @@ import type { AppCastFailureCode } from '../types.ts'
 export const en = {
   title: 'Application cast',
   active: 'Operating',
-  close: 'Close {name}',
+  close: 'Hide preview of {name}. The task will keep running.',
   openPermissions: 'Open permissions',
   retry: 'Retry',
   failureScreenRecordingRequired: 'Allow Screen Recording for DSH Computer Use to preview windows',

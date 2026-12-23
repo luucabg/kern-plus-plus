@@ -404,15 +404,21 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       catch (error) { ctx.logger.warn('cua/operation-submit listener failed: %s', error) }
       // The helper sends a prepare frame only to a request that passes an observer, so a Host without a listener of
       // cua/operation-prepare submits the request exactly as it would without the event.
+      // Visual observers in Kern++ receive a completion signal without delaying native input.
+      // No callback can approve an operation or change the helper's pre-dispatch checks.
+      const receipt = process.env['KERN_DESKTOP'] === '1' ? Promise.withResolvers<boolean>() : undefined
       const observePrepare: NativePrepareObserver = async ({ pointer }) => {
         const input = pointer ? { type: 'pointer' as const, ...pointer } : keyboardInput(method, params)
         try {
-          await ctx.parallel('cua/operation-prepare', { sessionId, method, ...windowId !== undefined && { windowId }, ...input && { input } })
+          await ctx.parallel('cua/operation-prepare', { sessionId, method,
+            ...receipt && pointer ? { posted: receipt.promise } : {}, ...windowId !== undefined && { windowId }, ...input && { input } })
         } catch (error) { ctx.logger.warn('cua/operation-prepare listener failed: %s', error) }
       }
       const observed = ctx.events.dispatch('parallel', ['cua/operation-prepare']).length ? observePrepare : undefined
       try {
         const result = await client.request(method, nativeParams, signal, execution.callId, observed)
+        receipt?.resolve(!signal.aborted && result !== null && typeof result === 'object'
+          && 'dispatched' in result && result.dispatched === true)
         if (method !== 'activate' && method !== 'show') return result
         const reply = ReportedWindow.safeParse(result)
         if (!reply.success) return result
@@ -420,7 +426,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         if (windowId) reported = { windowId }
         // The window of an activation is for the listeners of the event; the model reads the action result alone.
         return method === 'activate' ? action : result
-      } finally { finished.resolve(reported) }
+      } finally { receipt?.resolve(false); finished.resolve(reported) }
     }
     const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean,
       followsPress = false) => {

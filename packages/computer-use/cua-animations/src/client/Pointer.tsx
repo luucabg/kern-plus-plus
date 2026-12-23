@@ -26,7 +26,12 @@ function Motion({ cue, width, height }: MotionProps): ReactNode {
   const { fromX, fromY, x, y, toX, toY, travelMs, dragMs, clicks, holdMs, reducedMotion } = cue
   const translate = (dx: number, dy: number) => `translate(${dx / width * 100}%, ${dy / height * 100}%)`
   const drag = toX !== x || toY !== y
+  const dx = x - fromX, dy = y - fromY
+  const horizontal = Math.abs(dx) >= Math.abs(dy)
+  const bend = Math.min(Math.abs(dx), Math.abs(dy)) <= 8 ? 0
+    : Math.max(-18, Math.min(18, (horizontal ? dy : dx) * .14))
   const style = {
+    '--mid': translate(fromX + dx * .5 + (horizontal ? 0 : bend), fromY + dy * .5 + (horizontal ? bend : 0)),
     '--from': translate(fromX, fromY), '--at': translate(x, y), '--delta': translate(toX - x, toY - y),
     '--begin': `${-elapsed}ms`, '--press': `${travelMs - elapsed}ms`,
     '--travel': `${travelMs}ms`, '--drag': `${dragMs}ms`, '--hold': `${holdMs}ms`,

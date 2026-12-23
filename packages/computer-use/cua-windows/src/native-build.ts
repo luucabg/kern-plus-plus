@@ -81,6 +81,9 @@ export async function buildNativeExecutable(spec: NativeBuildSpec): Promise<stri
  */
 export async function prepareNativeExecutable(spec: NativeBuildSpec): Promise<string> {
   spec.signal.throwIfAborted()
-  if (await sourceNativePackage(spec.packageRoot, 'packages/computer-use/cua-windows')) return buildNativeExecutable(spec)
+  // Kern++ publishes the helper during the desktop build. Activation must never require the SDK.
+  if (process.env['KERN_DESKTOP'] !== '1' && await sourceNativePackage(spec.packageRoot, 'packages/computer-use/cua-windows')) {
+    return buildNativeExecutable(spec)
+  }
   return checkedExecutable(nativeExecutablePath(spec.packageRoot, spec.architecture), spec.signal)
 }
