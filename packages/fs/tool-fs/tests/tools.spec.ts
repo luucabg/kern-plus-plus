@@ -402,6 +402,28 @@ describe('read tool', () => {
     expect(text(result)).toContain('Output capped.')
   })
 
+  it('keeps canonical file paths local for relative Kern desktop reads and edits', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { ctx, fs } = await setup()
+    const agent = { session: { header: {} } }
+    const file = 'src/orders.ts'
+    fs.files.set('key:' + file, 'let n = 1')
+    const result = await call(ctx, 'read', { file_path: file }, agent)
+    expect(text(result)).toContain('<path>src/orders.ts</path>')
+    expect(result.meta).toMatchObject({ path: '/abs/src/orders.ts' })
+    const edit = await call(ctx, 'edit', { file_path: file, old_string: 'n = 1', new_string: 'n = 2' }, agent)
+    expect(edit.isError).toBe(false)
+    expect(text(edit)).toContain(file)
+    expect(text(edit)).not.toContain('/abs/')
+    expect(edit.meta).toMatchObject({ path: '/abs/src/orders.ts' })
+    const write = await call(ctx, 'write', { file_path: 'summary.txt', content: 'complete' }, agent)
+    expect(write.isError).toBe(false)
+    expect(text(write)).toContain('summary.txt')
+    expect(text(write)).not.toContain('/abs/')
+    expect(write.meta).toMatchObject({ path: '/abs/summary.txt' })
+  })
+
   it('attaches the structured window as presentation meta, and presentResult narrows it into a read card', async () => {
     const { ctx, fs } = await setup()
     fs.files.set('key:a.ts', 'const x = 1\nconst y = 2')

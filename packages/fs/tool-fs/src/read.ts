@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tool-fs/src/read
  */
 
+import { modelPath } from './model-path.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, ReadResultView, ToolExecution, ToolResult } from '@deepseek-ai/dsh-tools'
@@ -133,7 +134,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
         const truncatedByBytes = value.lines.length < input.limit && endLine < value.totalLines
         return [{
           type: 'text',
-          text: formatReadOutput(value.path, {
+          text: formatReadOutput(modelPath(input.filePath, value.path), {
             offset: value.offset,
             lines: value.lines,
             totalLines: value.totalLines,

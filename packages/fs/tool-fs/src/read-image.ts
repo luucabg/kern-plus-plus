@@ -6,6 +6,7 @@
  */
 
 import { basename, extname } from 'node:path'
+import { modelPath } from './model-path.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { AttachmentError, type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
@@ -298,7 +299,7 @@ export function applyReadImageTool(ctx: Context, selection: CallFileSelection): 
           image: IMAGE_VALUE_SCHEMA,
         },
       },
-      render: (_args, value) => imageReadContent(value),
+      render: (args, value) => imageReadContent({ ...value, path: modelPath(args.file_path, value.path) }),
       // Persist the resolved display path only. Read the attachment from settled content so
       // replacements by post-execute hooks cannot leave a stale image in the card.
       presentationMeta: (_args, value) => ({ path: value.path }),

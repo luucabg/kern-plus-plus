@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-tool-fs/src/write
  */
 
+import { modelPath } from './model-path.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
@@ -97,7 +98,7 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
           after: { type: 'string', required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: formatWriteOutput(value.path, value) }],
+      render: (args, value) => [{ type: 'text', text: formatWriteOutput(modelPath(args.file_path, value.path), value) }],
       presentationMeta: (_args, value) => ({
         operation: value.operation,
         path: value.path,

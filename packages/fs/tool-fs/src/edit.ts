@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-tool-fs/src/edit
  */
 
+import { modelPath } from './model-path.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
@@ -107,7 +108,7 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
       },
       render: (args, value) => [{
         type: 'text',
-        text: formatEditOutput(value.path, args.replace_all ?? false),
+        text: formatEditOutput(modelPath(args.file_path, value.path), args.replace_all ?? false),
       }],
       presentationMeta: (_args, value) => ({
         path: value.path,
