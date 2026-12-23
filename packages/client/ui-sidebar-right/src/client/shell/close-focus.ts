@@ -11,9 +11,14 @@ import { visibleSidebarPane } from '../focus.ts'
  * @param open - synchronous operation returning its selected pane, or undefined when unchanged.
  */
 export function openWithPaneFocus(document: Document, sessionId: SessionId, open: () => PaneId | undefined): void {
+  const before = document.activeElement
   let paneId: PaneId | undefined
   flushSync(() => { paneId = open() })
-  if (paneId !== undefined) visibleSidebarPane(document, sessionId, paneId)?.focus({ preventScroll: true })
+  if (paneId === undefined) return
+  const destination = visibleSidebarPane(document, sessionId, paneId)
+  // A newly mounted page can claim focus during the commit (such as a blank browser's location field).
+  if (document.activeElement !== before && destination?.contains(document.activeElement)) return
+  destination?.focus({ preventScroll: true })
 }
 
 /**

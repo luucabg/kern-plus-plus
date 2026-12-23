@@ -14,6 +14,18 @@ it('keeps focus when opening selects no pane', () => {
   expect(document.activeElement).toBe(first)
 })
 
+it.each([false, true])('preserves the input selected by a newly opened page (floating: %s)', (floating) => {
+  const section = pane('next', floating)
+  section.focus()
+  const address = document.createElement('input')
+  openWithPaneFocus(document, session, () => {
+    section.append(address)
+    address.focus()
+    return 'next' as PaneId
+  })
+  expect(document.activeElement === address).toBe(true)
+})
+
 function pane(id: string, floating = false, ownerSession = session) {
   const owner = document.createElement('div')
   owner.dataset.sidebarRightSession = ownerSession
