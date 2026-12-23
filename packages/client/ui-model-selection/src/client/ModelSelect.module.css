@@ -420,3 +420,43 @@
   height: 12px;
   color: var(--dsw-alias-label-tertiary);
 }
+
+.splitTrigger {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.splitTrigger .trigger { max-width: 250px; }
+.effortTrigger {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 7px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: var(--kern-muted);
+  font: inherit;
+  font-size: 13px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.effortTrigger span { display: var(--dsh-composer-model-text-display, block); }
+.effortTrigger:disabled { opacity: .6; cursor: default; }
+.effortTrigger:hover:not(:disabled), .effortTrigger[aria-expanded=true] {
+  background: var(--kern-soft);
+  color: var(--kern-accent);
+}
+.effortTrigger:focus-visible { outline: 2px solid var(--kern-accent); outline-offset: -1px; }
+.kernMenu { padding: 6px; border-radius: 15px; }
+.kernMenu .option, .kernMenu .cell { border-radius: 9px; }
+.kernMenu .selected { color: var(--kern-accent); background: var(--kern-soft); }
+.kernMenu.scaleMenu { width: min(292px, calc(100vw - 24px)); max-height: min(435px, calc(100dvh - 60px)); }
+@media (prefers-reduced-motion: no-preference) {
+  .effortTrigger { transition: color .14s, background-color .14s; }
+  .kernMenu { animation: menuIn .16s var(--kern-ease); }
+  @keyframes menuIn { from { opacity: 0; transform: translateY(3px) scale(.99); } }
+}

@@ -224,6 +224,45 @@ describe('ModelSelect catalog badges', () => {
 })
 
 describe('ModelSelect reasoning effort', () => {
+  it('opens the Kern effort control directly, previews locally and sends only the committed level', async () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const directory = createSnapshotStore(state())
+    const select = vi.fn(async (_selection: ModelSelection) => ({ ok: true as const, value: undefined }))
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false}
+      available directory={directory} load={vi.fn()} resolveText={resolveText} select={select} t={t} />)
+    const trigger = screen.getByRole('button', { name: 'Reasoning effort, High' })
+    fireEvent.click(trigger)
+    const slider = screen.getByRole('slider', { name: 'Reasoning effort' })
+    expect(slider.getAttribute('aria-valuetext')).toBe('High')
+    fireEvent.change(slider, { target: { value: '2' } })
+    expect(slider.getAttribute('aria-valuetext')).toBe('Max')
+    expect(select).not.toHaveBeenCalled()
+    fireEvent.keyDown(slider, { key: 'Enter' })
+    expect(select).toHaveBeenCalledExactlyOnceWith({
+      provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'max',
+    })
+    await waitFor(() => { expect(document.activeElement === trigger).toBe(true) })
+  })
+
+  it('presents a binary reasoning choice as two options without a scale, including an advertised Off', () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const current = state()
+    const base = current.groups[0]!
+    const levels = { defaultEffort: 'high', efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'On' }] }
+    const directory = createSnapshotStore(state({
+      groups: [{ ...base, models: [{ ...base.models[0]!, reasoning: levels }] }],
+    }))
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false}
+      available directory={directory} load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
+    const trigger = screen.getByRole('button', { name: 'Reasoning effort, On' })
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Off', 'On'])
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
   it('keeps the compact Models icon when teamwork is enabled without an icon contribution', () => {
     render(<ModelSelect {...responsiveHooks()} renderSlot={(_name, _owner, options) => options?.fallback ?? null}
       locked={false} available directory={createSnapshotStore(state())} load={vi.fn()} resolveText={resolveText}

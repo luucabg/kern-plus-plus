@@ -1,0 +1,91 @@
+.control {
+  flex: 0 0 auto;
+  padding: 11px 12px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--kern-line);
+}
+.heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  line-height: 20px;
+  font-size: 13px;
+}
+.heading strong { font-weight: 590; letter-spacing: -.015em; }
+.heading span { color: var(--kern-muted); font-size: 12px; }
+.track {
+  position: relative;
+  height: 30px;
+  margin-top: 6px;
+  border-radius: 20px;
+}
+.track:focus-within:has(input:focus-visible) {
+  outline: 2px solid var(--kern-accent);
+  outline-offset: 1px;
+}
+.tube {
+  position: absolute;
+  inset: 7px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kern-muted) 13%, var(--kern-panel));
+  box-shadow: inset 0 1px 2px #1c123018;
+}
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(98deg, #5243cc 0%, #7951db 50%, #8778f1 78%, #a28bff 100%);
+  clip-path: inset(0 calc((1 - var(--extent)) * (100% - 24px) + 10px) 0 0);
+}
+.position {
+  position: absolute;
+  inset: 0 11px;
+  transform: translateX(calc(var(--extent) * 100%));
+}
+.thumb {
+  position: absolute;
+  top: 4px;
+  left: -11px;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: white;
+  border: 1px solid #7361dc;
+  box-shadow: 0 2px 6px #21125e38, 0 0 0 2px #8872ee22;
+}
+.thumb::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  background: #7054dc;
+  border-radius: inherit;
+}
+.control[data-empty=true] :is(.thumb, .fill) { opacity: 0; }
+.track input {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+  touch-action: pan-y;
+}
+.track input::-webkit-slider-thumb { width: 22px; }
+@media (prefers-reduced-motion: no-preference) {
+  .fill { transition: clip-path 190ms var(--kern-ease); }
+  .position { transition: transform 190ms var(--kern-ease); }
+  .thumb { transition: transform 150ms var(--kern-ease); }
+  .track:active .thumb { transform: scale(1.09); }
+  .track:active :is(.position, .fill) { transition-duration: 65ms; }
+  .near { animation: pulse 2.3s ease-in-out infinite alternate; }
+  .far { animation: pulse 1.65s -.9s ease-in-out infinite alternate-reverse; }
+  @keyframes pulse { from { opacity: .46; } to { opacity: 1; } }
+}
+@media (forced-colors: active) {
+  .tube, .position { display: none; }
+  .track input { opacity: 1; }
+}
