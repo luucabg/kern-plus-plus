@@ -399,6 +399,12 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   // one whose schema names the protocols one may speak; without it mounted
   // there is nothing to declare and the mode is not offered.
   const piAi = state.namespaces.get(PI_AI_ADAPTER_NS)
+  const kern = process.env.DSH_CLIENT_TITLE === 'Kern++'
+  const profile = piAi && schema.getPath(piAi.value, ['providers', 'openai'])
+  const plan = profile !== undefined && schema.getPath(profile, ['chatGPTOnly']) === true
+  const managed = kern && plan && operations.chatGPT !== undefined && state.writable
+  const standardPlan = plan && typeof profile === 'object' && profile !== null
+    && Object.keys(profile).every(key => key === 'chatGPTOnly' || key === 'displayName')
   const protocols = protocolChoices(piAi, PI_AI_PROFILE_PATH, schema)
   const reasoningLevels = reasoningLevelChoices(piAi, PI_AI_PROFILE_PATH, schema)
   // Each mode is offered while its namespace is mounted and enabled while it
@@ -470,36 +476,27 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             {providerCopy(t('savedProvider'), savedIdentity)}
           </p>
         )}
-      {piAi !== undefined && state.writable && operations.chatGPT !== undefined && (
+      {kern && piAi !== undefined && state.writable && operations.chatGPT !== undefined && (
         <ChatGPTConnection run={operations.chatGPT}
-          configured={configured.some(row => row.entry.provider === 'openai' && row.entry.displayName === 'ChatGPT')}
-          occupied={configured.some(row => row.entry.provider === 'openai' && row.entry.displayName !== 'ChatGPT')}
-          enable={async () => {
+          configured={plan}
+          occupied={!plan && (profile !== undefined || configured.some(row => row.entry.provider === 'openai'))}
+          changeProfile={async (enabled) => {
+            if (!enabled && !standardPlan) {
+              await controller.load()
+              return true
+            }
             const result = await operations.writeSettings(PI_AI_ADAPTER_NS, [
-              { op: 'set', path: ['providers', 'openai'], value: { displayName: 'ChatGPT', chatGPTOnly: true } },
+              enabled
+                ? { op: 'set', path: ['providers', 'openai'], value: { displayName: 'ChatGPT', chatGPTOnly: true } }
+                : { op: 'unset', path: ['providers', 'openai'] },
             ], piAi.revision)
             await controller.load()
             return result.kind === 'written'
           }} />
       )}
-      {process.env.DSH_CLIENT_TITLE === 'Kern++' && (
-        <details className={styles['continuity']}>
-          <summary>Reasoning continuity</summary>
-          <dl>
-            <dt>Vultr · DeepSeek V4.1 Flash 1214 · Free</dt>
-            <dd>Two live tool checks preserved the exact reasoning. Vultr counted 49 and 70 more input tokens than with empty reasoning. Internal reuse cannot be observed.</dd>
-            <dt>DeepSeek API · Messages</dt>
-            <dd>Native thinking and signatures are preserved on the same route and model. Live processing unverified.</dd>
-            <dt>ChatGPT · OpenAI Responses</dt>
-            <dd>Reuses compatible reasoning items when supplied. No access to private model thoughts. Live processing unverified.</dd>
-            <dt>SandBase and other compatible APIs</dt>
-            <dd>Unverified. Gateways may ignore reasoning or change its format. A successful response alone does not confirm reuse.</dd>
-          </dl>
-          <p>These are results from this build, not a check of your account. Changing models or providers keeps visible history and tool results separate from private reasoning.</p>
-        </details>
-      )}
       <ul className={styles['rows']}>
         {configured.map((row) => {
+          if (managed && standardPlan && row.entry.provider === 'openai' && !row.entry.error) return null
           const target = targetOf(row)
           const namespace = state.namespaces.get(target.settingsNs)
           /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
@@ -512,7 +509,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                 <ModelsGuideLink t={t} />
               </div>
             )
-          if (needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
+          if (!kern && needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
             // First-run posture: the provider exists but has no key — the
             // setup card IS its presence on the page, until the user closes it.
             return (
@@ -579,7 +576,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                         // A missing key is the one state the reader must act on, so it is worded.
                         <span className={styles['credentialMissing']}>
                           <span className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`} aria-hidden="true" />
-                          {t('credentialMissing')}
+                          {kern ? 'Not connected' : t('credentialMissing')}
                         </span>
                       )
                       : null}
@@ -605,7 +602,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                           setEditing(target)
                         }}
                       >
-                        {t('edit')}
+                        {kern && credentialMissing ? 'Connect' : t('edit')}
                       </button>
                     )}
                   {row.removable
@@ -790,6 +787,15 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           </div>
         )}
       </div>
+      {kern && (
+        <details className={styles['continuity']}>
+          <summary>Reasoning &amp; privacy</summary>
+          <p>When you switch models, the next provider can receive conversation history and tool results.
+            Kern++ keeps private reasoning with the original model and connection.</p>
+          <p>Providers decide which reasoning data they return and reuse. Support for continuity on
+            third-party gateways, including SandBase, is unverified.</p>
+        </details>
+      )}
       {state.auxiliary !== undefined && (
         <AuxiliaryModels {...auxiliary} data={state.auxiliary} readOnly={!state.writable} loading={state.status !== 'ready'} t={t} />
       )}

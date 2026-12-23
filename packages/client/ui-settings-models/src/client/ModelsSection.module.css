@@ -1415,26 +1415,37 @@ select.input {
 .section .primaryButton { color: var(--kern-accent-ink); background: var(--kern-accent); }
 .section .primaryButton:hover:enabled { color: var(--kern-accent-ink); background: color-mix(in srgb, var(--kern-accent) 88%, var(--kern-edge)); }
 
-.chatgpt { display: grid; gap: 5px; }
-.chatgptActions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-.chatgptActions strong { font-size: 15px; font-weight: 600; }
-.chatgptActions .secondaryButton {
-  height: 34px;
-  padding-inline: 14px;
+.chatgpt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 0;
+  border-block: 1px solid var(--kern-line);
+}
+.planCopy { display: grid; flex: 1 1 230px; gap: 4px; }
+.planLabel { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.planLabel strong { font-size: 15px; font-weight: 600; color: var(--kern-foreground); }
+.planStatus { font-size: 13px; line-height: 1.5; color: var(--kern-muted); }
+.planAction {
+  min-height: 36px;
+  padding: 6px 15px;
+  font: inherit;
   font-size: 13px;
   font-weight: 550;
-  background: var(--kern-foreground);
-  color: var(--kern-surface);
-  border: none;
+  border-radius: 9px;
+  border: 1px solid var(--kern-line);
+  cursor: pointer;
+  background: var(--kern-field);
+  color: var(--kern-foreground);
+  transition: background-color 140ms, color 140ms;
 }
-.chatgptActions .secondaryButton:hover:enabled { color: var(--kern-accent-ink); background: var(--kern-accent); }
-.continuity {
-  border-block: 1px solid var(--kern-line);
-  padding-block: 11px;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.continuity summary { cursor: pointer; color: var(--kern-foreground); font-weight: 550; }
-.continuity dt { font-weight: 600; margin-top: 12px; }
-.continuity dd, .continuity p { margin: 3px 0; color: var(--kern-muted); }
-.continuity p { margin-top: 14px; }
+.planAction[data-primary="true"] { background: var(--kern-foreground); color: var(--kern-surface); }
+.planAction:hover:enabled { color: var(--kern-accent-ink); background: var(--kern-accent); }
+.planAction:disabled { cursor: progress; }
+.planAction:focus-visible, .continuity summary:focus-visible { outline: 2px solid var(--kern-accent); outline-offset: 3px; }
+.continuity { font-size: 13px; line-height: 1.55; }
+.continuity summary { cursor: pointer; color: var(--kern-muted); font-weight: 550; width: fit-content; }
+.continuity summary:hover, .continuity[open] summary { color: var(--kern-foreground); }
+.continuity p { max-width: 70ch; margin: 8px 0 0; color: var(--kern-muted); }

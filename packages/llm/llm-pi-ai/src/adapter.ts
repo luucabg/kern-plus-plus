@@ -47,6 +47,7 @@ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attac
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
+import { ChatGPTCatalog, type ChatGPTListing } from './chatgpt-catalog.ts'
 import { deepSeekToolReplay } from './tool-replay.ts'
 import { verifyVultrPrice } from './vultr.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
@@ -73,6 +74,7 @@ interface PiAiSnapshot {
   profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>
   /** Providers for exactly those profiles; never mutated once published. */
   models: Models
+  chatGPT?: ChatGPTCatalog
 }
 
 /** Constructor options for {@link PiAiAdapter}: the two resolution hooks the plugin owns. */
@@ -318,7 +320,11 @@ export class PiAiAdapter extends LlmAdapter {
     for (const profile of profiles.values()) {
       if (profile.piProvider !== undefined) models.setProvider(profile.piProvider)
     }
-    this.snapshot = { profiles, models }
+    this.snapshot = { profiles, models,
+      ...profiles.get('openai')?.chatGPTOnly ? {
+        chatGPT: new ChatGPTCatalog(models, provider => this.config.auth.credentials.read(provider)),
+      } : {},
+    }
     return this.snapshot
   }
 
@@ -332,12 +338,13 @@ export class PiAiAdapter extends LlmAdapter {
   }
 
   /** The configured descriptor for one exact route/model pair within one snapshot. */
-  private modelOf(snapshot: PiAiSnapshot, provider: string, model: string): Model<Api> {
+  private modelOf(snapshot: PiAiSnapshot, provider: string, model: string, plan?: ChatGPTListing): Model<Api> {
     const profile = this.profileOf(snapshot, provider)
     const failure = profile.modelErrors.get(model)
       ?? (profile.piProvider === undefined ? profile.catalogError : undefined)
     if (failure !== undefined) throw new LlmError(failure, 'INVALID_CONFIG')
-    const resolved = snapshot.models.getModel(provider, model)
+    if (profile.chatGPTOnly && !plan) throw new LlmError('Connect ChatGPT in Models & accounts to continue.', 'MISSING_CREDENTIAL')
+    const resolved = plan ? plan.models.find(item => item.id === model) : snapshot.models.getModel(provider, model)
     if (resolved === undefined) {
       throw new LlmError(`pi-ai provider "${provider}" has no configured model "${model}"`, 'UNKNOWN_MODEL')
     }
@@ -365,7 +372,8 @@ export class PiAiAdapter extends LlmAdapter {
         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
         throw error
       }
-      return snapshot.models.getModels(provider).map(model => ({
+      const available = profile.chatGPTOnly ? (await snapshot.chatGPT?.list())?.models ?? [] : snapshot.models.getModels(provider)
+      return available.map(model => ({
         provider,
         id: model.id,
         name: model.name,
@@ -377,21 +385,20 @@ export class PiAiAdapter extends LlmAdapter {
   override resolveModel(
     provider: string,
     model: string,
-    _signal?: AbortSignal,
+    signal?: AbortSignal,
   ): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve().then(() => {
-      const snapshot = this.current()
-      return this.modelInfo(snapshot, provider, model)
-    })
+    const snapshot = this.current()
+    return this.resolveInfo(snapshot, provider, model, signal)
   }
 
-  private modelInfo(snapshot: PiAiSnapshot, provider: string, model: string): LlmResolvedModelInfo {
+  private async resolveInfo(snapshot: PiAiSnapshot, provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     const profile = this.profileOf(snapshot, provider)
-    const resolvedModel = this.modelOf(snapshot, provider, model)
+    const plan = profile.chatGPTOnly ? await snapshot.chatGPT?.list(signal) : undefined
+    const resolvedModel = this.modelOf(snapshot, provider, model, plan)
     // A configured level this model cannot take describes as no default, so
     // the request path still refuses it instead of running at `off`.
     const defaultLevel = profile.reasoning === undefined
-      ? impliedReasoningLevel(resolvedModel)
+      ? plan?.defaults.get(model) ?? impliedReasoningLevel(resolvedModel)
       : describableReasoningLevel(resolvedModel, profile.reasoning)
     // Only a cap the deployment configured is a request default; the
     // catalog's `maxTokens` sizes the model and stops there.
@@ -408,12 +415,12 @@ export class PiAiAdapter extends LlmAdapter {
     }
   }
 
-  override prepareCall(provider: string, model: string, _signal?: AbortSignal): Promise<PreparedAdapterCall> {
+  override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const snapshot = this.current()
-    return Promise.resolve({
-      model: this.modelInfo(snapshot, provider, model),
+    return {
+      model: await this.resolveInfo(snapshot, provider, model, signal),
       stream: options => this.streamWithSnapshot(options, snapshot),
-    })
+    }
   }
 
   stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -433,7 +440,8 @@ export class PiAiAdapter extends LlmAdapter {
     // mid-request builds a separate snapshot, so this request finishes under
     // the one it started with and the next call picks up the new one.
     const profile = this.profileOf(snapshot, options.provider)
-    const model = this.modelOf(snapshot, options.provider, options.model)
+    const plan = profile.chatGPTOnly ? await snapshot.chatGPT?.list(options.signal) : undefined
+    const model = this.modelOf(snapshot, options.provider, options.model, plan)
     const updates = conversationUpdates(model)
     // pi-ai collapses Anthropic tool updates without an initially active declaration.
     const tools = options.tools ?? []
@@ -441,7 +449,9 @@ export class PiAiAdapter extends LlmAdapter {
       && tools.every(tool => tool.deferLoading === true)
       && options.messages.some(message => message.role === 'developer'
         && message.content.some(block => block.type === 'tool-addition' || block.type === 'tool-removal'))
-    const endpointDigest = createHash('sha256').update(JSON.stringify([model.api, model.baseUrl])).digest('hex')
+    const route = [model.api, model.baseUrl]
+    if (plan) route.push(plan.identity)
+    const endpointDigest = createHash('sha256').update(JSON.stringify(route)).digest('hex')
     const request = {
       ...options,
       messages: historyForEndpoint(options.messages, endpointDigest),
@@ -449,7 +459,7 @@ export class PiAiAdapter extends LlmAdapter {
     }
     const reasoning = resolveReasoningLevel(
       model,
-      options.reasoningEffort ?? profile.reasoning,
+      options.reasoningEffort ?? profile.reasoning ?? plan?.defaults.get(model.id),
     )
     const apiKey = await this.config.resolveApiKey(options.provider, profile)
 
@@ -496,6 +506,12 @@ export class PiAiAdapter extends LlmAdapter {
       let lastResponse: ProviderResponse | undefined
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
+        ...plan && snapshot.chatGPT ? {
+          transformHeaders: async (headers: Record<string, string | null>) => {
+            await snapshot.chatGPT!.assertCurrent(plan)
+            return headers
+          },
+        } : {},
         ...model.api === 'openai-completions' && (model as Model<'openai-completions'>).compat?.thinkingFormat === 'deepseek'
           ? { onPayload: deepSeekToolReplay(context, model.provider, model.id) } : {},
         onResponse: (response) => { lastResponse = response },

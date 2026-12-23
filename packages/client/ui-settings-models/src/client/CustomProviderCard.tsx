@@ -252,7 +252,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         <p className={styles['advancedHint']}>{flashPreset ? 'Flash 1214 starts at Medium effort. ' : ''}Kern++ checks pricing on the free route before each request. Other IDs may incur charges.</p>
       )}
       {baseURL === 'https://api.sandbase.ai/v1' && (
-        <p className={styles['advancedHint']}>Live reasoning replay is unverified. SandBase models may incur charges.</p>
+        <p className={styles['advancedHint']}>SandBase may charge for requests. Preservation of reasoning between tool calls is unverified.</p>
       )}
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
