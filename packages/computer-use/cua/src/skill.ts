@@ -16,7 +16,9 @@ const DESCRIPTION = 'MUST read and follow this entire skill before any cua tool 
 export function registerComputerUseSkill(ctx: Context): void {
   ctx.skills.register({
     name: 'computer-use',
-    description: DESCRIPTION,
+    description: process.env['KERN_DESKTOP'] === '1'
+      ? 'Native desktop apps. For a shared Kern++ tab use browser_tab directly when available. It does not require this skill. ' + DESCRIPTION
+      : DESCRIPTION,
     source: 'runtime',
     provider: 'dsh-cua',
     content: readFileSync(fileURLToPath(new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd(),

@@ -6,7 +6,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import Subprocess from '@deepseek-ai/dsh-subprocess'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import * as Cua from '../src/index.ts'
 
 const SUMMARY = {
@@ -67,4 +67,16 @@ it('lists the skill by default, loads the packaged rules, and withdraws both wit
   await entry.dispose()
   expect(await ctx.skills.list()).toEqual([])
   expect(await ctx.skills.get('computer-use')).toBeUndefined()
+})
+
+it('distinguishes browser_tab from native cua without relaxing native prerequisites', async () => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const ctx = await host()
+  await ctx.plugin(SkillRegistry)
+  await ctx.plugin(provider, {})
+  const skill = await ctx.skills.get('computer-use')
+  expect(skill?.description).toContain('browser_tab directly')
+  expect(skill?.description).toContain(SUMMARY.description)
+  expect(skill?.content).toBe((await readFile(new URL('../assets/computer-use.md', import.meta.url), 'utf8')).trimEnd())
 })
