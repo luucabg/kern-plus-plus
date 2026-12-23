@@ -84,6 +84,24 @@ async function mount(clientModuleHost: FakeHost) {
 }
 
 describe('hmr node half', () => {
+  it('keeps the active Kern++ desktop generation and config events when a build overwrites client files', async () => {
+    const bundle = join(dir, 'client.js')
+    writeFileSync(bundle, 'first build')
+    const host = fakeClientModuleHost(new Map([['shell', bundle]]))
+    vi.stubEnv('KERN_DESKTOP', '1')
+    try {
+      const fiber = await mount(host)
+      try {
+        expect(fiber.ctx.get('pluginEvents')).toBeDefined()
+        writeFileSync(bundle, 'next build with different contents')
+        host.fireGraphChanged()
+        await new Promise(resolve => setTimeout(resolve, POLL_MS * 3))
+        expect(host.rebuiltCalls).toEqual([])
+      } finally { await fiber.dispose() }
+      expect(fiber.ctx.get('pluginEvents')).toBeUndefined()
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('watches graph bundles, ignores map-only changes, and unwatches on dispose', async () => {
     const bundle = join(dir, 'a.js')
     writeFileSync(bundle, 'v1')

@@ -57,6 +57,13 @@ function sameBundleStat(left: WatchedBundleStat, right: WatchedBundleStat): bool
  * @param config - validated {@link Config}.
  */
 export function apply(ctx: Context, config: Config): void {
+  // A desktop build can replace hundreds of interdependent packages in several passes.
+  // Keep the host's startup generation until restart. Plugin and configuration events stay live.
+  if (process.env['KERN_DESKTOP'] === '1') {
+    ctx.plugin(PluginEvents)
+    return
+  }
+
   // schemastery's .default() guarantees the field is set after validation.
   const pollIntervalMs = config.pollIntervalMs as number
 
