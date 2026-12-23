@@ -679,12 +679,29 @@ describe('sandbox escalation through ctx.approval', () => {
     justification: 'the command needs workspace writes',
   }
 
+  it('helps desktop agents choose compatible test modes without relaxing the Windows sandbox', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    try {
+      const { ctx } = await setupSandboxed()
+      const text = ctx.tools.getAll().find(item => item.name === 'pwsh')!.description
+      expect(text).toContain('--test-isolation=none')
+      expect(text).toContain('share a process')
+      expect(text).toContain('private directories')
+      expect(text).toContain('in workspace-write, a unique disposable project directory')
+      expect(text).toContain('verify cleanup')
+      expect(text).toContain('do not retry another way')
+      const local = await setup()
+      expect(local.ctx.tools.getAll().find(item => item.name === 'pwsh')!.description).not.toContain('--test-isolation=none')
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('advertises the sandbox fields, the escalation clause, and the confined-mode contracts', async () => {
     const { ctx } = await setupSandboxed()
     const schema = ctx.tools.getAll().find(item => item.name === 'pwsh')!
     const properties = schema.parameters.properties as Record<string, { enum?: string[]; description?: string }>
     expect(properties['sandbox_permissions']?.enum).toEqual(['workspace-write', 'danger-full-access'])
     expect(properties['sandbox_permissions']?.description).toContain('asks the user for approval')
+    expect(schema.description).not.toContain('--test-isolation=none')
     expect(schema.description).toContain('ConstrainedLanguage')
     expect(schema.description).toContain('workspace-write stays in FullLanguage')
     expect(schema.description).toContain('In both confined modes, programs cannot open named pipes')

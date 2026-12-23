@@ -164,6 +164,13 @@ function pwshDescription(windowsSandbox: boolean): string {
     + 'work and PowerShell\'s own pipelines are unaffected. That EPERM is the documented boundary: '
     + 'do not retry the command another way — escalate the exact command once or restructure it to '
     + 'avoid capturing output.'
+    + (process.env.KERN_DESKTOP === '1'
+      ? ' Before testing, check project requirements. If Node supports it and tests may share a process, '
+        + '`node --test --test-isolation=none` avoids piped workers within the sandbox. Report that choice. '
+        + 'Python tempfile can deny writes in new private directories. For synthetic test data use memory or, '
+        + 'in workspace-write, a unique disposable project directory. Close handles and verify cleanup. '
+        + 'Never weaken permissions to make a test pass.'
+      : '')
 }
 
 /** Resolve a relative per-call override against the Session's current directory. */

@@ -41,14 +41,14 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, 
     },
     output: {
       schema: patchOutputSchema,
-      render: (_args, value) => [{ type: 'text', text: renderPatch(value) }],
+      render: (args, value) => [{ type: 'text', text: renderPatch(value, args.input) }],
       presentationMeta: (_args, value) => patchPresentationMeta(value),
     },
     host: 'bound',
     async execute(args: ApplyPatchArgs, exec) {
       const policy = await sandbox.resolvePolicy('apply_patch', args, exec)
       const files = await selection.files(exec)
-      return patchToolValue(await executePatch(ctx, files, sandbox, exec, { patch: args.input, policy }))
+      return patchToolValue(await executePatch(ctx, files, sandbox, exec, { patch: args.input, policy }), args.input)
     },
     presentCall: args => presentPatchCall(args.input),
     presentResult: (_args, result) => presentPatchResult(result),

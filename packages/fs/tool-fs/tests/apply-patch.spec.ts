@@ -43,6 +43,27 @@ it('registers patch guidance when enabled and removes tool and section on dispos
   expect(await section()).toBeUndefined()
 })
 
+it('shows requested patch paths on desktop while preserving the native file history and refusal details', async () => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  try {
+    const t = await setup()
+    await t.file('old', 'old\n')
+    const result = await call(t, patch(add('created'), move('old', 'renamed')))
+    if (result.isError) throw new Error('expected desktop commit')
+    expect(result.content).toEqual([{ type: 'text', text: 'Success. Updated the following files:\nA created\nM renamed' }])
+    expect(result.value).toMatchObject({
+      affectedPaths: expect.arrayContaining([resolve(t.workspace, 'old'), resolve(t.workspace, 'renamed')]),
+      operations: [expect.objectContaining({ path: resolve(t.workspace, 'created') }),
+        expect.objectContaining({ path: resolve(t.workspace, 'old'), destination: resolve(t.workspace, 'renamed') })],
+    })
+    const rejected = await call(t, patch(update('absent')))
+    expect(rejected.isError).toBe(true)
+    const detail = JSON.stringify(rejected.content)
+    expect(detail).toContain('update absent')
+    expect(detail).not.toContain(JSON.stringify(t.workspace).slice(1, -1))
+  } finally { vi.unstubAllEnvs() }
+})
+
 it('returns exact native values and applied metadata for all four operation kinds', async () => {
   const t = await setup()
   await t.file('edit', 'old\n')

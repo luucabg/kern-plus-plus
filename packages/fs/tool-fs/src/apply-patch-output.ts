@@ -1,9 +1,11 @@
 /** Canonical patch results, typed refusals, and compact model output. */
 import { FsError } from '@deepseek-ai/dsh-fs'
+import { parsePatch } from '@deepseek-ai/dsh-fs-patch'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { modelPath } from './model-path.ts'
 import { computeHunkDiffs } from './diff.ts'
 import type { FileDiff, InferValue } from '@deepseek-ai/dsh-tools'
-import type { PatchExecutionReport, PatchFailureCode, PatchRefusal } from './patch/types.ts'
+import type { PatchExecutionReport, PatchFailureCode, PatchOperationRecord, PatchRefusal } from './patch/types.ts'
 
 /** Strict canonical output; full file texts feed rendering and are excluded from presentation metadata. */
 export const patchOutputSchema = {
@@ -48,10 +50,32 @@ function rejection(code: PatchFailureCode, message: string): HarnessError {
     ? new PatchToolError(message, code) : new FsError(message, code)
 }
 
-function refusalError(first: PatchRefusal, ...rest: PatchRefusal[]): HarnessError {
+// The executor needs resolved paths. Only the model-facing text should mirror the request.
+function displayPaths(input?: string) {
+  const submitted = input && process.env.KERN_DESKTOP === '1' ? parsePatch(input) : undefined
+  return (record: PatchOperationRecord, message?: string) => {
+    const original = submitted?.[record.index]
+    let { path, destination } = record
+    if (original && original.lineNumber === record.patchLine) {
+      path = modelPath(original.path, path)
+      if (destination && original.kind === 'update' && original.moveTo) {
+        const name = modelPath(original.moveTo, destination)
+        message = message?.replaceAll(destination, () => name)
+        destination = name
+      }
+      if (record.path) message = message?.replaceAll(record.path, () => path)
+    }
+    return { path, destination, message }
+  }
+}
+
+function refusalError(input: string | undefined, first: PatchRefusal, ...rest: PatchRefusal[]): HarnessError {
   const refusals = [first, ...rest]
-  const lines = refusals.map(({ operation, failure }) =>
-    `- operation ${operation.index + 1} (${operation.kind} ${operation.path}, patch line ${operation.patchLine}): ${failure.message}`)
+  const display = displayPaths(input)
+  const lines = refusals.map(({ operation, failure }) => {
+    const { path, message } = display(operation, failure.message)
+    return `- operation ${operation.index + 1} (${operation.kind} ${path}, patch line ${operation.patchLine}): ${message}`
+  })
   return rejection(first.failure.code, `Patch rejected before any change (${refusals.length} problems):\n${lines.join('\n')}`)
 }
 
@@ -60,17 +84,18 @@ function refusalError(first: PatchRefusal, ...rest: PatchRefusal[]): HarnessErro
  * A commit whose first operation failed without any change, such as a provider sandbox
  * denial, rejects like a preflight refusal so the error code reaches the same retry paths.
  * @param report - executor report.
+ * @param input - original patch for describing rejected operations without expanding paths.
  * @returns a flat, lossless JSON commit value, including partial failures.
  * @throws FsError or PatchToolError for syntax, preflight, or first-operation refusals.
  */
-export function patchToolValue(report: PatchExecutionReport): PatchToolValue {
+export function patchToolValue(report: PatchExecutionReport, input?: string): PatchToolValue {
   if (report.phase === 'syntax') {
     throw rejection(report.failure.code, report.failure.message)
   }
-  if (report.phase === 'preflight') throw refusalError(...report.refusals)
+  if (report.phase === 'preflight') throw refusalError(input, ...report.refusals)
   const [first, ...rest] = report.outcomes
   if (first?.status === 'failed' && first.changes.length === 0 && rest.every(outcome => outcome.status === 'skipped')) {
-    throw refusalError(first)
+    throw refusalError(input, first)
   }
   return { phase: 'commit', cancelled: report.cancelled, affectedPaths: report.affectedPaths,
     operations: report.outcomes.map(outcome => ({
@@ -99,10 +124,18 @@ function completedLines(operations: PatchToolValue['operations']): string[] {
 
 /**
  * Render completed paths and actionable stopped-operation diagnostics.
- * @param value - canonical patch result; paths already use the executor's display spelling.
+ * @param value - canonical patch result.
+ * @param input - original patch for desktop display paths.
  * @returns concise model-visible text without whole-file contents.
  */
-export function renderPatch(value: PatchToolValue): string {
+export function renderPatch(value: PatchToolValue, input?: string): string {
+  if (input && process.env.KERN_DESKTOP === '1') {
+    const display = displayPaths(input)
+    value = { ...value, operations: value.operations.map(op => {
+      const { path, destination, message } = display(op, op.message)
+      return { ...op, path, ...destination !== undefined && { destination }, ...message !== undefined && { message } }
+    }) }
+  }
   if (!patchStopped(value)) {
     return value.operations.length === 0 ? 'Success. No operations in patch.'
       : ['Success. Updated the following files:', ...completedLines(value.operations)].join('\n')
