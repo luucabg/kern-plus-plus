@@ -4,7 +4,7 @@ import { interpolate } from '@deepseek-ai/cordis-plugin-loader'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { expect, it } from 'vitest'
 
-type Row = { id: string; config: Record<string, unknown> }
+type Row = { id: string; config: Record<string, unknown>; disabled?: unknown }
 
 it.each([true, false])('keeps chat independent of project tools and paths (Kern desktop: %s)', async (desktop) => {
   const patch = parseEntryYaml(await readFile(new URL('../presets/chat.patch.yml', import.meta.url), 'utf8')) as { insert: Row[] }[]
@@ -37,4 +37,15 @@ it.each(['standard', 'ptc'])('scopes the %s coding guidance to Kern desktop', as
   expect(desktop).toContain('{{model}}')
   expect(desktop).toContain('reproduce the failure before changing code')
   expect(desktop).toContain('observed evidence')
+})
+
+it.each([true, false])('keeps GUI handoff details out of the Kern desktop console and shell (desktop: %s)', async (desktop) => {
+  const patch = parseEntryYaml(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as { insert?: Row[] }[]
+  const rows = patch.flatMap(section => section.insert ?? [])
+  const runtime = rows.find(row => row.id === 'web-runtime')!
+  const context = rows.find(row => row.id === 'harness-dev-context')!
+  const env = { process: { env: desktop ? { KERN_DESKTOP: '1' } : {} } }
+  expect(interpolate(env, runtime.config['printUrl'])).toBe(!desktop)
+  expect(interpolate(env, runtime.config['surfaceContext'])).toBe(!desktop)
+  expect(interpolate(env, context.disabled)).toBe(desktop)
 })

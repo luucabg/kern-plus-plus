@@ -1,4 +1,6 @@
 - insert:
     - id: remote-config
       name: '@deepseek-ai/dsh-remote-config'
-      disabled: false
+      # Upstream feature flags send an installation identifier even before a
+      # provider is selected. Kern++ uses local defaults for these flags.
+      disabled: !!js "process.env.KERN_DESKTOP === '1'"
