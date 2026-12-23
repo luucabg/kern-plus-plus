@@ -14,7 +14,9 @@ interface Request {
   step: 'review' | 'perform'
 }
 
-export type PageResult = Partial<BrowserAgentBox> & { text?: string; label?: string; link?: string; moved?: number; refused?: boolean }
+type InteractionWorld = typeof globalThis & { kernPendingControl?: WeakRef<HTMLElement> }
+
+export type PageResult = Partial<BrowserAgentBox> & { text?: string; label?: string; link?: string; moved?: number; refused?: boolean; pending?: boolean }
 
 /**
  * Runs in a separate JS realm, with no Node, preload or access to the primary renderer.
@@ -88,15 +90,15 @@ export function operateDocument({ origin, token, command, step }: Request): Page
   }
 
   type Ref = { element: HTMLElement; name: string; signature: string; box: BrowserAgentBox; field: boolean }
-  const world = globalThis as typeof globalThis & { kernElements?: Map<string, Ref> }
+  const world = globalThis as InteractionWorld & { kernElements?: Map<string, Ref> }
   const describe = (element: HTMLElement): Ref | undefined => {
-    const field = element instanceof HTMLInputElement
+    const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
     const privateControl = '[data-private], [data-sensitive], [data-secret], input[type="password"], [autocomplete="one-time-code"]'
     if (element.closest(privateControl) || element.querySelector(privateControl)
       || element.closest('form')?.querySelector(privateControl)
       || field && element.labels?.[0]?.querySelector(privateControl)) return
-    if (field && (!['text', 'search'].includes(element.type) || element.readOnly || element.value
-      || sensitive.test([element.id, element.name, element.autocomplete, element.placeholder, element.labels?.[0]?.innerText].join(' ')))) return
+    if (field && (!['text', 'search', 'textarea'].includes(element.type) || element.readOnly || element.value || element.maxLength === 0
+      || sensitive.test([element.id, element.name, element.autocomplete, element.placeholder, element.title, element.labels?.[0]?.innerText].join(' ')))) return
     if ((!field && element.closest(exclude)) || element.parentElement?.closest(exclude)
       || element.matches(':disabled, [aria-disabled=true]') || !visible(element)) return
     const box = rect(element.getBoundingClientRect())
@@ -115,7 +117,7 @@ export function operateDocument({ origin, token, command, step }: Request): Page
     const refs = new Map<string, Ref>()
     world.kernElements = refs
     const controls: string[] = []
-    const all = document.querySelectorAll<HTMLElement>('button, a[href], [role=button], [role=link], input')
+    const all = document.querySelectorAll<HTMLElement>('button, a[href], [role=button], [role=link], input, textarea')
     for (let i = 0; i < Math.min(all.length, 1000) && refs.size < 45; i++) {
       const el = all[i]!
       if (!(el instanceof HTMLElement)) continue
@@ -140,7 +142,13 @@ export function operateDocument({ origin, token, command, step }: Request): Page
       const box = rect(range.getBoundingClientRect())
       if (!box || !front(parent, box)) continue
       const line = redact(value)
-      if (line && !sensitive.test(line)) content += line + '\n'
+      // “Verify” is also a common verb in documentation. Keep challenge text, codes,
+      // interactive labels and authentication controls under the stricter rule.
+      const prose = /\bverify\b/iu.test(line) && !parent.closest('form, button, label, a, dialog, [role], [aria-live]')
+        && !/[\d@\[\]:=]|[A-Z]{4}/u.test(line) && line.split(/\s+/u, 3).length === 3
+        && !/\b(?:code|identity|account|email|address|phone|device|access|login|payment|link|session|challenge|credential|private|passphrase|recovery|wallet)\b/iu.test(line)
+      const checked = prose ? line.replace(/\bverify\b/giu, '') : line
+      if (line && !sensitive.test(checked)) content += line + '\n'
     }
     const pane = readingPane()
     return { text: JSON.stringify({ visibleText: content.trim(), controls,
@@ -152,6 +160,12 @@ export function operateDocument({ origin, token, command, step }: Request): Page
   const ref = describe(prev.element)
   if (!ref || ref.name !== prev.name || ref.signature !== prev.signature || ref.field !== (command.action === 'fill')
     || Math.abs(ref.box.x - prev.box.x) * innerWidth > 5 || Math.abs(ref.box.y - prev.box.y) * innerHeight > 5) return refused
+  if (command.action === 'fill') {
+    const field = ref.element
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+      || (field instanceof HTMLInputElement && command.text.includes('\n'))
+      || (field.maxLength >= 0 && command.text.length > field.maxLength)) return refused
+  }
   if (step === 'review') {
     const el = ref.element
     const link = el instanceof HTMLAnchorElement && !el.closest('form') && !document.querySelector('base[target]')
@@ -161,12 +175,47 @@ export function operateDocument({ origin, token, command, step }: Request): Page
     return { label: ref.name, ...ref.box, ...(link ? { link } : {}) }
   }
   delete world.kernElements
-  if (command.action === 'fill' && ref.element instanceof HTMLInputElement) {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(ref.element, command.text)
-    ref.element.dispatchEvent(new Event('input', { bubbles: true }))
-    ref.element.dispatchEvent(new Event('change', { bubbles: true }))
-    return { text: 'Text entered.', ...ref.box }
+  if (command.action === 'fill') {
+    const field = ref.element
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return refused
+    const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    const set = Object.getOwnPropertyDescriptor(prototype, 'value')?.set
+    if (!set) return refused
+    set.call(field, command.text)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+    const text = field.isConnected && field.value === command.text ? 'Text entered.' : 'Input dispatched. The field changed. Inspect before continuing.'
+    return { text, ...ref.box }
   }
   ref.element.click()
+  // Keep the DOM reference in this isolated world. The owner sees the click immediately.
+  if (ref.element.isConnected && ref.element.closest(':disabled, [aria-disabled=true], [aria-busy=true]')) {
+    world.kernPendingControl = new WeakRef(ref.element)
+    return { text: 'Click dispatched.', pending: true, ...ref.box }
+  }
   return { text: 'Click dispatched.', ...ref.box }
+}
+
+/**
+ * Isolated-world follow-up. Wait for the clicked control to settle without another input.
+ * @returns False if the page still advertises work at the deadline.
+ */
+export function waitForControl(): boolean | Promise<boolean> {
+  const world = globalThis as InteractionWorld
+  const target = world.kernPendingControl?.deref()
+  delete world.kernPendingControl
+  const busy = (): boolean => !!target?.isConnected && !!target.closest(':disabled, [aria-disabled=true], [aria-busy=true]')
+  if (!busy()) return true
+  return new Promise(resolve => {
+    const finish = (settled: boolean): void => {
+      clearTimeout(timer)
+      observer.disconnect()
+      resolve(settled)
+    }
+    const observer = new MutationObserver(() => { if (!busy()) finish(true) })
+    const timer = setTimeout(() => { finish(!busy()) }, 2000)
+    observer.observe(document.documentElement, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy', 'aria-disabled', 'disabled'],
+    })
+  })
 }

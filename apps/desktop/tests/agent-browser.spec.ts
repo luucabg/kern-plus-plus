@@ -11,7 +11,7 @@ function fixture() {
   const view = { url: 'https://work.example/items', busy: false }
   const lease = randomUUID() as DesktopBrowserLeaseId
   const states: DesktopBrowserAgentState[] = []
-  const run = vi.fn(async (_id: number, scripts: { code: string }[]): Promise<PageResult> => {
+  const run = vi.fn(async (_id: number, scripts: { code: string }[]): Promise<PageResult | boolean> => {
     const code = scripts[0]!.code
     if (code.endsWith('"step":"review"})')) return { label: 'Save', x: .2, y: .4, w: .1, h: .1 }
     return { text: 'Ready', x: .2, y: .4, w: .1, h: .1 }
@@ -223,4 +223,32 @@ it('stops during a hung guest read and ignores any late result after re-sharing'
   stalled.resolve({ text: 'late page data' })
   await Promise.resolve()
   expect(f.states).toHaveLength(count)
+})
+
+it('shows line breaks explicitly during one-time review and refuses hidden commands or credentials', async () => {
+  const f = fixture()
+  f.share('navigate')
+  const target = 'a1b2c3d4-1'
+  for (const text of ['Draft\npassword=hidden', 'Draft\rreturn', 'Draft\u202econtent']) {
+    await expect(f.request('fill', { target, text })).rejects.toThrow()
+  }
+  expect(f.run).not.toHaveBeenCalled()
+  const draft = 'Summary\nSecond line'
+  const fill = f.request('fill', { target, text: draft }).catch(e => e)
+  await vi.waitFor(() => { expect(f.states.at(-1)?.review?.detail).toContain(JSON.stringify(draft)) })
+  f.agent.control(f.owner, f.guest, f.lease, { kind: 'resolve', requestId: f.states.at(-1)?.review?.id, allow: false })
+  expect(await fill).toBeInstanceOf(Error)
+  expect(f.run).toHaveBeenCalledOnce()
+})
+
+it('reports pending completion without presenting stale controls or resubmitting', async () => {
+  const f = fixture()
+  f.share()
+  f.run.mockResolvedValueOnce({ label: 'Save' }).mockResolvedValueOnce({ text: 'Click dispatched.', pending: true })
+    .mockResolvedValueOnce(false)
+  const click = f.request('click', { target: 'a1b2c3d4-1' })
+  await vi.waitFor(() => { expect(f.states.at(-1)?.phase).toBe('review') })
+  f.agent.control(f.owner, f.guest, f.lease, { kind: 'resolve', requestId: f.states.at(-1)?.review?.id, allow: true })
+  expect((await click).text).toMatch(/still busy.*Do not repeat/u)
+  expect(f.run).toHaveBeenCalledTimes(3)
 })

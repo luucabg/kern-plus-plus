@@ -59,7 +59,7 @@ export function applyBrowserTab(ctx: Context): void {
     parameters: {
       action: { type: 'string', required: true, enum: ['inspect', 'scroll', 'click', 'fill', 'capture'] },
       target: { type: 'string', description: 'Latest visible target ID for click or fill only.' },
-      text: { type: 'string', description: 'Plain text for fill only. Up to 400 characters.' },
+      text: { type: 'string', description: 'Plain text for an empty field, up to 400 characters. Only textareas accept line breaks. Filling does not press Enter.' },
       direction: { type: 'string', enum: ['up', 'down'], description: 'Direction for scroll only.' },
     },
     output: {

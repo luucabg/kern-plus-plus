@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { BrowserAccessMode, BrowserAgentBox, DesktopBrowserAgentState, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 import type { DesktopHostChannel } from './host-process.ts'
-import { operateDocument, type PageCommand, type PageResult } from './browser-document.ts'
+import { operateDocument, waitForControl, type PageCommand, type PageResult } from './browser-document.ts'
 
 const key = z.string().min(1).max(512)
 const choice = z.discriminatedUnion('kind', [
@@ -16,7 +16,7 @@ const choice = z.discriminatedUnion('kind', [
 ])
 const target = z.string().regex(/^[a-f0-9]{8}-[1-9]\d?$/u)
 const text = z.string().min(1).max(400).refine(value =>
-  !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]|bearer\s|(?:pass(?:word|code)|secret|token|key)\s*[:=]|(?:sk-|gh[pousr]_|github_pat_)[a-z0-9._-]{6,}|[\w+/.=-]{32,}|(?:\d[ -]?){12}/iu.test(value))
+  !/[\u0000-\u0009\u000b-\u001f\u007f\u2028-\u202e\u2066-\u2069]|bearer\s|(?:pass(?:word|code)|secret|token|key)\s*[:=]|(?:sk-|gh[pousr]_|github_pat_)[a-z0-9._-]{6,}|[\w+/.=-]{32,}|(?:\d[ -]?){12}/iu.test(value))
 const command = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('inspect') }),
   z.strictObject({ action: z.literal('capture') }),
@@ -27,6 +27,8 @@ const command = z.discriminatedUnion('action', [
 const request = z.object({ session: key, route: key, requestId: z.string().uuid(), args: command })
 const leaseMs = 15 * 60_000
 const script = operateDocument.toString()
+const settleScript = '(' + waitForControl.toString() + ')()'
+const documentWorld = 1344
 
 interface Grant {
   owner: WebContents
@@ -106,7 +108,7 @@ async function documentStep(grant: Grant, signal: AbortSignal, cmd: PageCommand,
   const data = JSON.stringify({ origin: grant.origin, token: randomUUID().slice(0, 8), command: cmd, step })
   // Only JSON data enters the fixed isolated-world program. User activation is never synthesized.
   const result = await interruptible(signal, grant.guest.executeJavaScriptInIsolatedWorld(
-    1344, [{ code: '(' + script + ')(' + data + ')' }], false,
+    documentWorld, [{ code: '(' + script + ')(' + data + ')' }], false,
   ) as Promise<PageResult | undefined>)
   if (signal.aborted) throw new BrowserError('Browser action stopped.')
   if (!result || result.refused) throw new BrowserError('This page or control is private, hidden or changed. Inspect again or return control to the user.')
@@ -141,8 +143,16 @@ async function follow(grant: Grant, signal: AbortSignal, link: string): Promise<
 }
 
 /** Include a fresh, bounded viewport in the same tool turn. Never repeat an action if observation fails. */
-async function observeChange(grant: Grant, signal: AbortSignal, status: string): Promise<{ text: string }> {
+async function observeChange(grant: Grant, signal: AbortSignal, status: string, pending = false): Promise<{ text: string }> {
   try {
+    if (pending) {
+      check(grant, signal)
+      const settled = await interruptible(signal, grant.guest.executeJavaScriptInIsolatedWorld(
+        documentWorld, [{ code: settleScript }], false,
+      ) as Promise<boolean>)
+      check(grant, signal)
+      if (settled !== true) return { text: status + ' The page is still busy. Inspect again to verify. Do not repeat the action.' }
+    }
     await waitForPage(grant, signal)
     const view = await documentStep(grant, signal, { action: 'inspect' }, 'perform')
     check(grant, signal)
@@ -161,7 +171,7 @@ async function review(grant: Grant, signal: AbortSignal, cmd: PageCommand, targe
   grant.awaiting = { id, decide: decision.resolve }
   signal.addEventListener('abort', cancel, { once: true })
   const detail = cmd.action === 'capture' ? 'Share a screenshot of this viewport? The image will be saved in this conversation.'
-    : cmd.action === 'fill' ? 'Enter “' + cmd.text + '” in “' + (target.label ?? '') + '”?'
+    : cmd.action === 'fill' ? 'Enter ' + JSON.stringify(cmd.text) + ' in ' + JSON.stringify(target.label ?? '') + '?'
     : 'Click “' + (target.label ?? '') + '”?'
   try {
     notify(grant, { phase: 'review', origin: grant.origin, review: { id, detail, ...bounds(target) } })
@@ -273,7 +283,7 @@ export class BrowserAgent {
         }
         if (args.action === 'scroll' && result.moved) motion.direction = result.moved < 0 ? 'up' : 'down'
         notify(grant, { phase: 'active', origin: grant.origin, motion, note: 'observe' })
-        return await observeChange(grant, signal, result.text ?? 'Action dispatched.')
+        return await observeChange(grant, signal, result.text ?? 'Action dispatched.', result.pending)
       }
       check(grant, signal)
       const image = await interruptible(signal, grant.guest.capturePage())
