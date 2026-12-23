@@ -34,6 +34,8 @@ export type ModelDiscoveryOutcome =
 
 /** The Host operations the Models page and its cards invoke. */
 export interface ModelsOperations {
+  /** Runs the host-owned login without transferring provider credentials to this page. */
+  chatGPT?(action: 'start' | 'status' | 'cancel' | 'disconnect'): Promise<string>
   /**
    * Store one credential literal under its reference.
    * @param ref - credential reference name.
@@ -77,6 +79,10 @@ export interface ModelsOperations {
  */
 export function createModelsOperations(ctx: ClientContext): ModelsOperations {
   return {
+    chatGPT: async (action) => {
+      const result = await ctx.remote.credentials.chatGPT(action)
+      return result.ok ? result.value : 'failed'
+    },
     storeCredential: async (ref, value) => {
       const response = await ctx.remote.credentials.set(ref, value)
       return response.ok ? undefined : response.error.message

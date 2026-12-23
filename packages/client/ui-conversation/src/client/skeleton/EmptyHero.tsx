@@ -154,7 +154,7 @@ export function HeroShell({ t, renderSlot, headline, standalone = false, childre
     title = <span>{headline}</span>
   } else {
     // Own element: keeps the headline text addressable apart from the badge.
-    const defaultHeadline = <span>{t('hero.headline')}</span>
+    const defaultHeadline = <span>{process.env.DSH_CLIENT_TITLE === 'Kern++' ? 'What are we building?' : t('hero.headline')}</span>
     title = standalone ? renderSlot('conversation.hero.headline', {}, { children: defaultHeadline }) : defaultHeadline
   }
   return (
@@ -178,7 +178,7 @@ export function HeroShell({ t, renderSlot, headline, standalone = false, childre
           </span>
           <span className={css.titleGroup}>
             {title}
-            {headline === undefined && <span className={css.previewBadge}>{t('hero.preview')}</span>}
+            {headline === undefined && process.env.DSH_CLIENT_TITLE !== 'Kern++' && <span className={css.previewBadge}>{t('hero.preview')}</span>}
           </span>
         </div>
         <div className={css.body}>

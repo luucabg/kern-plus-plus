@@ -19,6 +19,19 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
+.profile {
+  max-width: 28%;
+  height: 28px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
 .tool {
   display: inline-flex;
   flex: 0 0 auto;
@@ -242,3 +255,10 @@
   flex: 0 0 auto;
   margin-right: 4px;
 }
+
+.root .toolbar { height: 42px; gap: 5px; background: var(--kern-surface); }
+.toolbar .addressBox { background: var(--kern-panel); border-radius: 9px; }
+.toolbar .addressBox:focus-within { box-shadow: 0 0 0 1px var(--kern-accent); }
+.toolbar .profile { border-color: var(--kern-line); font-weight: 500; border-radius: 9px; }
+.toolbar .profile:hover { background: var(--kern-hover); }
+.toolbar .profile:has(option[value='temporary']:checked) { color: var(--kern-accent); background: var(--kern-soft); }

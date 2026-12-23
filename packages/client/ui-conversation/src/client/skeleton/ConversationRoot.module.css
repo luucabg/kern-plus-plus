@@ -791,3 +791,9 @@
 .embeddedBody[data-content-phase='settling'] :where(:scope, *) .composerSeat {
   visibility: hidden;
 }
+
+.composerHero { gap: 12px; }
+.heroWorkspaceRow { gap: 6px; }
+.header .titleRow { font-weight: 550; letter-spacing: -.012em; }
+.tabs .tabActive { color: var(--kern-accent); }
+.crumbCurrent { font-weight: 550; }

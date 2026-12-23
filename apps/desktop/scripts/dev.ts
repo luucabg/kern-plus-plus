@@ -62,6 +62,18 @@ async function launchElectron(): Promise<void> {
   const require = createRequire(import.meta.url)
   const electron: unknown = require('electron')
   if (typeof electron !== 'string') throw new Error('desktop development: electron executable is unavailable')
+  if (process.env.KERN_DESKTOP === '1') {
+    const { home, userData } = prepareDevelopmentState(APP_ROOT)
+    const environment: NodeJS.ProcessEnv = {
+      ...process.env, DSH_HOME: home, DSH_DESKTOP_PRIMARY_RUNTIME_DIR: developmentRuntimeDirectory(),
+      DSH_DESKTOP_OPEN_DEVTOOLS: '0',
+    }
+    delete environment.DSH_DESKTOP_HOST_INSPECT_PORT
+    delete environment.ELECTRON_RUN_AS_NODE
+    delete environment.NODE_OPTIONS
+    await run(electron, ['--lang=en-US', `--user-data-dir=${userData}`, APP_ROOT], APP_ROOT, environment)
+    return
+  }
   const mainPort = debugPort('DSH_DESKTOP_MAIN_INSPECT_PORT', 9229)
   const rendererPort = debugPort('DSH_DESKTOP_RENDERER_DEBUG_PORT', 9222)
   const hostPort = debugPort('DSH_DESKTOP_HOST_INSPECT_PORT', 9230)
@@ -92,7 +104,7 @@ async function launchElectron(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { 'skip-build': { type: 'boolean', default: false } } })
+  const { values } = parseArgs({ options: { 'prepare-only': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false } } })
   if (!values['skip-build']) {
     await runPackageScript('build:artifacts', REPOSITORY_ROOT)
     await runPackageScript('build', APP_ROOT)
@@ -135,8 +147,8 @@ async function main(): Promise<void> {
     release,
     target: resolveDesktopBuildTarget(),
   })
-  await preparePrimaryRuntime()
-  await launchElectron()
+  if (process.env.KERN_DESKTOP !== '1' || !existsSync(developmentRuntimeDirectory())) await preparePrimaryRuntime()
+  if (!values['prepare-only']) await launchElectron()
 }
 
 await main().catch((error: unknown) => {

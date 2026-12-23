@@ -1,4 +1,5 @@
 /** Carrier-neutral page navigation and observable state. */
+import type { DesktopBrowserProfile } from '../../types.ts'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BrowserTarget } from './url.ts'
 
@@ -10,6 +11,7 @@ export interface BrowserLoadError {
 
 /** State consumed by common browser chrome, without DOM or carrier identifiers. */
 export interface BrowserFrameState {
+  readonly profile?: DesktopBrowserProfile
   readonly target: BrowserTarget | undefined
   readonly address: 'empty' | 'requested' | 'observed' | 'unknown'
   readonly loading: boolean
@@ -28,6 +30,7 @@ export interface BrowserSandboxControl {
 
 /** Navigation owns page lifetime; mounting and hiding belong to BrowserPresentation. */
 export interface BrowserFrame extends HostObservable<BrowserFrameState> {
+  setProfile?(profile: DesktopBrowserProfile): void
   readonly sandbox?: BrowserSandboxControl
   /** @param target - validated HTTP(S) address; loading failures are published in state. */
   loadUrl(target: BrowserTarget): void

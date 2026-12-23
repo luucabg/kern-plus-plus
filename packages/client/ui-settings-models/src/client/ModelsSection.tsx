@@ -16,6 +16,7 @@ import { AuxiliaryModels, auxiliaryActions } from './AuxiliaryModels.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
+import { ChatGPTConnection } from './ChatGPTConnection.tsx'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
@@ -469,6 +470,34 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             {providerCopy(t('savedProvider'), savedIdentity)}
           </p>
         )}
+      {piAi !== undefined && state.writable && operations.chatGPT !== undefined && (
+        <ChatGPTConnection run={operations.chatGPT}
+          configured={configured.some(row => row.entry.provider === 'openai' && row.entry.displayName === 'ChatGPT')}
+          occupied={configured.some(row => row.entry.provider === 'openai' && row.entry.displayName !== 'ChatGPT')}
+          enable={async () => {
+            const result = await operations.writeSettings(PI_AI_ADAPTER_NS, [
+              { op: 'set', path: ['providers', 'openai'], value: { displayName: 'ChatGPT', chatGPTOnly: true } },
+            ], piAi.revision)
+            await controller.load()
+            return result.kind === 'written'
+          }} />
+      )}
+      {process.env.DSH_CLIENT_TITLE === 'Kern++' && (
+        <details className={styles['continuity']}>
+          <summary>Reasoning continuity</summary>
+          <dl>
+            <dt>Vultr · DeepSeek V4.1 Flash 1214 · Free</dt>
+            <dd>Two live tool checks preserved the exact reasoning. Vultr counted 49 and 70 more input tokens than with empty reasoning. Internal reuse cannot be observed.</dd>
+            <dt>DeepSeek API · Messages</dt>
+            <dd>Native thinking and signatures are preserved on the same route and model. Live processing unverified.</dd>
+            <dt>ChatGPT · OpenAI Responses</dt>
+            <dd>Reuses compatible reasoning items when supplied. No access to private model thoughts. Live processing unverified.</dd>
+            <dt>SandBase and other compatible APIs</dt>
+            <dd>Unverified. Gateways may ignore reasoning or change its format. A successful response alone does not confirm reuse.</dd>
+          </dl>
+          <p>These are results from this build, not a check of your account. Changing models or providers keeps visible history and tool results separate from private reasoning.</p>
+        </details>
+      )}
       <ul className={styles['rows']}>
         {configured.map((row) => {
           const target = targetOf(row)

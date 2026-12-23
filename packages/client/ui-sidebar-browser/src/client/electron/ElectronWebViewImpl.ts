@@ -1,11 +1,20 @@
 /** Electron navigation and guest lifetime, independent from DOM placement. */
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../../types.ts'
+import type { DesktopBrowserBridge, DesktopBrowserLeaseId, DesktopBrowserProfile } from '../../types.ts'
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
 import { emptyBrowserFrame, type BrowserFrame, type BrowserFrameState, type BrowserLoadError } from '../browser/BrowserFrame.ts'
 import type { BrowserPageOptions } from '../browser/BrowserPage.ts'
 import { browserAddressCheckpoint, currentBrowserTarget } from '../browser/BrowserPersistence.ts'
 import { parseBrowserAddress, type BrowserTarget } from '../browser/url.ts'
+
+// Navigation works with the original URL. The session only needs a safe restore hint.
+function resumable(target: BrowserTarget): BrowserTarget {
+  const url = new URL(target.url)
+  url.search = ''
+  url.hash = ''
+  if (/%|(?:auth|login|invite|reset|token|callback|verify|magic|session|secret)|[a-z0-9_-]{32}/iu.test(url.pathname)) url.pathname = '/'
+  return { kind: target.kind, url: url.href, title: url.hostname }
+}
 
 interface NavigationEvent extends Event { readonly isMainFrame: boolean }
 interface LoadFailureEvent extends NavigationEvent {
@@ -26,6 +35,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private pending: BrowserTarget | undefined
   private revision = 0
   private firstDocument = true
+  private profile: DesktopBrowserProfile
   private checkpoint: BrowserTarget | undefined
   private disposal: Promise<void> | undefined
   private attachment: AbortController | undefined
@@ -41,7 +51,8 @@ export class ElectronWebViewImpl implements BrowserFrame {
     private readonly workspace: (signal: AbortSignal) => Promise<string>,
     private readonly presentation: ElectronWebviewPresentation) {
     this.checkpoint = currentBrowserTarget(options.initial)
-    this.store = createSnapshotStore(emptyBrowserFrame())
+    this.profile = options.initial?.profile === 'workspace' ? 'workspace' : 'personal'
+    this.store = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), profile: this.profile })
   }
 
   /** @returns immutable carrier-neutral navigation state. */
@@ -67,6 +78,18 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.attachment = undefined
     this.pending = this.store.getSnapshot().target
     void this.dropGuest()
+  }
+
+  /** @param profile - the new profile starts blank, even when acquisition is pending. */
+  setProfile(profile: DesktopBrowserProfile): void {
+    if (this.lifetime.signal.aborted || this.profile === profile) return
+    const mounted = this.attachment !== undefined
+    this.detach()
+    this.profile = profile
+    this.pending = undefined
+    this.checkpoint = undefined
+    this.store.set({ ...emptyBrowserFrame(), profile })
+    if (mounted) this.attach()
   }
 
   /** @param target - validated address, loaded without replacing the guest. */
@@ -144,7 +167,8 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
     this.workspaceKey ??= await this.workspace(attachmentSignal)
     if (attachmentSignal.aborted) return
-    const reservation = await this.bridge.acquire(this.workspaceKey)
+    const reservation = this.profile === 'personal' ? await this.bridge.acquire(this.workspaceKey)
+      : await this.bridge.acquire(this.workspaceKey, this.profile)
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
@@ -153,7 +177,12 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const element = this.presentation.createElement(reservation)
     this.element = element
     const unsubscribeOpen = this.bridge.onOpenRequested(reservation.lease, (url) => {
-      if (this.element === element && !signal.aborted) this.options.openRequested(url)
+      if (this.element !== element || signal.aborted) return
+      const parsed = parseBrowserAddress(url, window.location.origin)
+      if (!parsed.ok) return
+      // Never pass a private or workspace link into a new personal tab.
+      if (this.profile === 'personal' && resumable(parsed.target).url === parsed.target.url) this.options.openRequested(url)
+      else this.loadUrl(parsed.target)
     })
     signal.addEventListener('abort', unsubscribeOpen, { once: true })
     element.addEventListener('dom-ready', () => {
@@ -234,7 +263,8 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private persist(target: BrowserTarget): void {
     if (target.url === this.checkpoint?.url && target.title === this.checkpoint.title) return
     this.checkpoint = target
-    this.options.persist(browserAddressCheckpoint(target, this.revision))
+    if (this.profile === 'temporary') return
+    this.options.persist({ ...browserAddressCheckpoint(resumable(target), this.revision), profile: this.profile })
   }
 
   private failed(error: BrowserLoadError = { code: undefined, description: undefined }): void {

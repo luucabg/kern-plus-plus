@@ -1405,3 +1405,36 @@ select.input {
     grid-column: 1 / -1;
   }
 }
+
+.section { gap: 18px; }
+.section .title { font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.section .intro { font-size: 13px; line-height: 20px; }
+.rowCard .rowName { font-weight: 600; }
+.rows .rowCard { border-radius: 12px; }
+.editor .input:focus { box-shadow: 0 0 0 3px var(--kern-focus); }
+.section .primaryButton { color: var(--kern-accent-ink); background: var(--kern-accent); }
+.section .primaryButton:hover:enabled { color: var(--kern-accent-ink); background: color-mix(in srgb, var(--kern-accent) 88%, var(--kern-edge)); }
+
+.chatgpt { display: grid; gap: 5px; }
+.chatgptActions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.chatgptActions strong { font-size: 15px; font-weight: 600; }
+.chatgptActions .secondaryButton {
+  height: 34px;
+  padding-inline: 14px;
+  font-size: 13px;
+  font-weight: 550;
+  background: var(--kern-foreground);
+  color: var(--kern-surface);
+  border: none;
+}
+.chatgptActions .secondaryButton:hover:enabled { color: var(--kern-accent-ink); background: var(--kern-accent); }
+.continuity {
+  border-block: 1px solid var(--kern-line);
+  padding-block: 11px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.continuity summary { cursor: pointer; color: var(--kern-foreground); font-weight: 550; }
+.continuity dt { font-weight: 600; margin-top: 12px; }
+.continuity dd, .continuity p { margin: 3px 0; color: var(--kern-muted); }
+.continuity p { margin-top: 14px; }

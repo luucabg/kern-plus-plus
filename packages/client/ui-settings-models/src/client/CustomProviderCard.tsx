@@ -46,6 +46,15 @@ const BASE_URL_PLACEHOLDERS: Readonly<Record<string, ModelsKey>> = {
   'google-generative-ai': 'customGeminiBaseUrlPlaceholder',
 }
 
+const vultrEndpoint = 'https://api.vultrinference.com/v1'
+const vultrFlash: ModelDraft = {
+  id: 'deepseek-v4.1-flash-1214:free', name: 'DeepSeek V4.1 Flash 1214 · Free',
+  contextWindow: 1048576, maxTokens: 65536,
+  reasoningEfforts: { off: null, minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+  compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true, supportsDeveloperRole: false,
+    requiresThinkingAsText: false, requiresReasoningContentOnAssistantMessages: true },
+}
+
 function isHttpUrl(value: string): boolean {
   try {
     const protocol = new URL(value).protocol
@@ -144,6 +153,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     ...models.length === 0 ? ['models' as const] : [],
     ...keyMissing ? ['key' as const] : [],
   ])
+  // A provider-wide default is valid only for the unchanged single-model preset.
+  const flashPreset = protocol === 'openai-completions' && normalizedBaseURL === vultrEndpoint
+    && models.length === 1 && models[0] === vultrFlash
   const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid
     && modelFailure === undefined && keyFailure === undefined
   /** Whether the last refused create found this requirement unmet and it still is. */
@@ -162,6 +174,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         // chain, ADC) instead of resolving a reference nothing ever sets.
         ...storesKey ? { apiKeyEnv: keyRef } : {},
         api: protocol,
+        ...flashPreset ? { reasoning: 'medium' } : {},
         baseURL: normalizedBaseURL,
         models: models.map(model => ({ ...model })),
       }
@@ -219,6 +232,28 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
 
   return (
     <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
+      {protocols.includes('openai-completions') && (
+        <div className={styles['rowActions']}>
+          {(['Vultr', 'SandBase'] as const).map(name => (
+            <button type="button" className={styles['secondaryButton']} key={name}
+              disabled={profileDisabled || keyDraft.length > 0 || route.length > 0 || models.length > 0
+                || baseURL.length > 0 || taken.includes(name.toLowerCase())}
+              onClick={() => {
+                setProtocol('openai-completions')
+                setRoute(name.toLowerCase())
+                setDisplayName(name)
+                setBaseURL(name === 'Vultr' ? vultrEndpoint : 'https://api.sandbase.ai/v1')
+                if (name === 'Vultr') setModels([vultrFlash])
+              }}>{name}</button>
+          ))}
+        </div>
+      )}
+      {baseURL === vultrEndpoint && (
+        <p className={styles['advancedHint']}>{flashPreset ? 'Flash 1214 starts at Medium effort. ' : ''}Kern++ checks pricing on the free route before each request. Other IDs may incur charges.</p>
+      )}
+      {baseURL === 'https://api.sandbase.ai/v1' && (
+        <p className={styles['advancedHint']}>Live reasoning replay is unverified. SandBase models may incur charges.</p>
+      )}
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>

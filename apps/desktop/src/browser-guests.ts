@@ -1,5 +1,5 @@
 /** Main-process ownership and fixed isolation policy for Sidebar webview guests. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
@@ -14,31 +14,46 @@ interface GuestLease {
 
 /** Owns workspace storage partitions independently from individual tab guests. */
 export class DesktopBrowserGuests {
-  private readonly partitions = new Map<string, string>()
+  private readonly partitions = new Set<string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
 
   /** @param hostUrl - current authenticated DSH Host, which guests cannot request. */
   constructor(private readonly hostUrl: () => string | undefined) {}
 
   /**
-   * Reserve one guest in a workspace's process-lifetime partition.
+   * Reserve one guest in a main-process-selected Chromium partition.
    * @param owner - authenticated primary application WebContents.
    * @param workspace - workspace identity received over IPC.
+   * @param profile - identity, never a renderer-supplied partition name.
    * @returns opaque lease and the partition approved for it.
    */
-  acquire(owner: WebContents, workspace: unknown): DesktopBrowserReservation {
+  acquire(owner: WebContents, workspace: unknown, profile: unknown = 'personal'): DesktopBrowserReservation {
     if (typeof workspace !== 'string' || workspace.length === 0 || workspace.length > 4096) {
       throw new Error('desktop browser: a workspace storage identity is required')
     }
-    let partition = this.partitions.get(workspace)
-    if (partition === undefined) {
-      partition = `dsh-sidebar-browser-${randomUUID()}`
+    let partition: string
+    switch (profile) {
+      case 'personal': partition = 'persist:kern-personal-v1'; break
+      case 'workspace': partition = 'persist:kern-workspace-' + createHash('sha256').update(workspace).digest('hex'); break
+      case 'temporary': partition = 'kern-temporary-' + randomUUID(); break
+      default: throw new Error('desktop browser: invalid profile')
+    }
+    if (!this.partitions.has(partition)) {
       this.configureSession(session.fromPartition(partition))
-      this.partitions.set(workspace, partition)
+      if (profile !== 'temporary') this.partitions.add(partition)
     }
     const lease = randomUUID() as DesktopBrowserLeaseId
     this.leases.set(lease, { owner, partition, attached: false })
     return { lease, partition }
+  }
+
+  /** Flush Chromium-managed storage without ever reading cookie values into the host. */
+  async flush(): Promise<void> {
+    await Promise.all([...this.partitions].map(async (partition) => {
+      const storage = session.fromPartition(partition)
+      storage.flushStorageData()
+      await storage.cookies.flushStore()
+    }))
   }
 
   /**

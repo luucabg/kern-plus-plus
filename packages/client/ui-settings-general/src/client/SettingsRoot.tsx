@@ -223,6 +223,14 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   return (
     <>
       <div className={css.noticeRow} hidden={!wide}><div className={css.notice}>{renderSlot('settings.notice', { openSettings })}</div></div>
+      {wide && process.env.DSH_CLIENT_TITLE === 'Kern++' && <div className={css.kernShortcuts}>
+        <button type="button" aria-haspopup="dialog" onClick={() => { openSettings('models') }}>
+          <IconDataOutlineMedium size={16} />Models &amp; accounts
+        </button>
+        <button type="button" aria-haspopup="dialog" onClick={() => { openSettings() }}>
+          <IconSettingsOutlineMedium size={16} />Settings
+        </button>
+      </div>}
       <div className={clsx(css.triggerRow, !wide && css.railRow)}>
         {renderSlot('settings.launcher', {
           wide, settingsOpen: open, openSettings,

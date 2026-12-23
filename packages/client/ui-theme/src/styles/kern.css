@@ -1,0 +1,82 @@
+/* Shared palette for the shell, menus, tools, code and chat. Semantic warning and
+   permission colors stay with their owners. No app styles enter browser guests. */
+body {
+  --kern-accent: #6449cc;
+  --kern-edge: #46359d;
+  --kern-fold: #a390fa;
+  --kern-panel: #f5f5f8;
+  --kern-hover: #1814310b;
+  --kern-selected: #e8e7ee;
+  --kern-line: #1814311c;
+  --kern-focus: #694de339;
+  --kern-soft: #edeafb;
+  --kern-shadow: 0 1px 3px #1e163009, 0 9px 28px -12px #2914521c;
+  --kern-muted: #676873;
+  --kern-foreground: #202127;
+  --kern-surface: #fff;
+  --kern-field: #fff;
+  --kern-accent-ink: #fff;
+  --kern-ease: cubic-bezier(.2,.8,.2,1);
+}
+
+body[data-ds-dark-theme] {
+  --kern-accent: #b7a4ff;
+  --kern-edge: #8770db;
+  --kern-fold: #e1d9ff;
+  --kern-panel: #141417;
+  --kern-hover: #ffffff0f;
+  --kern-selected: #2a2a31;
+  --kern-line: #ffffff20;
+  --kern-focus: #bba8ff30;
+  --kern-soft: #32294a;
+  --kern-shadow: 0 2px 4px #0001, 0 10px 24px -8px #0003;
+  --kern-muted: #acaab7;
+  --kern-foreground: #f1f0f5;
+  --kern-surface: #19191d;
+  --kern-field: #232329;
+  --kern-accent-ink: #201734;
+}
+
+body, body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: var(--kern-surface);
+  --dsw-alias-bg-layer-1: var(--kern-surface);
+  --dsw-alias-bg-layer-2: var(--kern-field);
+  --dsw-alias-bg-layer-3: var(--kern-field);
+  --dsw-alias-bg-module-platform: var(--kern-panel);
+  --dsw-alias-label-primary: var(--kern-foreground);
+  --dsw-alias-label-secondary: color-mix(in srgb, var(--kern-foreground) 70%, var(--kern-muted));
+  --dsw-alias-label-caption: var(--kern-muted);
+  --dsw-alias-label-tertiary: var(--kern-muted);
+  --dsw-alias-border-l2: var(--kern-line);
+  --dsw-alias-state-business-primary: var(--kern-accent);
+  --dsw-alias-state-business-tertiary: var(--kern-soft);
+  --dsw-alias-interactive-bg-hover: var(--kern-hover);
+  --dsw-specific-sidebar-fill: var(--kern-panel);
+  --dsw-specific-sidebar-nav-item-active: var(--kern-selected);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--kern-soft);
+  --dsw-specific-input-major: var(--kern-field);
+  --dsw-font-family-brand: var(--dsw-font-family);
+  --dsh-font-family-text-default: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --dsh-font-family-code-default: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --dsw-radius-sm: 7px;
+  --dsw-radius-md: 10px;
+  --dsw-radius-lg: 14px;
+  --dsw-radius-panel: 18px;
+}
+
+body :where(button, a, [role='menuitem'], [role='option'], input, select):focus-visible {
+  outline: 2px solid var(--kern-accent);
+  outline-offset: 2px;
+}
+
+body ::selection { background: var(--kern-focus); }
+@media (prefers-reduced-motion: no-preference) {
+  body :where(button, [role='menuitem'], [role='option'], select) {
+    transition: background-color 120ms var(--kern-ease), color 120ms var(--kern-ease), box-shadow 150ms var(--kern-ease);
+  }
+  body :where([role='dialog'], [role='menu'], [role='listbox']) {
+    animation: kernReveal 145ms var(--kern-ease);
+  }
+}
+
+@keyframes kernReveal { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0 0; } }

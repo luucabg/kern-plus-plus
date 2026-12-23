@@ -916,3 +916,21 @@
     transition-duration: 0s;
   }
 }
+
+.root:not(.collapsed) .logoRow { height: 46px; }
+.brandIdentity .brandName { font-size: 19px; font-weight: 650; letter-spacing: -.04em; }
+.root:not(.collapsed) .newSession {
+  justify-content: flex-start;
+  height: 36px;
+  background: var(--kern-surface);
+  border: 1px solid var(--kern-line);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px #15133006;
+}
+.root:not(.collapsed) .newSession:hover { background: var(--kern-soft); }
+.root:not(.collapsed) .newSessionContent { justify-content: flex-start; gap: 9px; }
+.root:not(.collapsed) .newSessionShortcut { opacity: 1; color: var(--kern-muted); }
+.root:not(.collapsed) .newSessionRow { margin-block: 4px 10px; }
+.panelEntryWide .panelRow { gap: 9px; }
+.root .footArea { border-top: 1px solid var(--kern-line); padding-top: 7px; }
+.root .settingsArea { padding-block: 2px; }

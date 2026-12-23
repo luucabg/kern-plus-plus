@@ -1,5 +1,6 @@
 /** Carrier-independent tab commands and renderer-facing state. */
 import { createSnapshotStore, type BoundActions, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { DesktopBrowserProfile } from '../../types.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BrowserFrameState } from './BrowserFrame.ts'
@@ -133,6 +134,17 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     if (sandbox !== undefined) this.command(() => { sandbox.setEnabled(enabled) })
   }
 
+  /** @param profile - switch identity on a blank document with no previous history. */
+  setProfile(profile: DesktopBrowserProfile): void {
+    const { frame } = this.page
+    if (frame.setProfile === undefined || frame.getSnapshot().profile === profile) return
+    this.command(() => {
+      this.checkpoint = undefined
+      this.actions.forget(this.options.tabId)
+      frame.setProfile?.(profile)
+    })
+  }
+
   /**
    * Redirect future checkpoint writes to a replacement Session binding.
    * @param actions - replacement persistence writer.
@@ -200,6 +212,8 @@ export interface BrowserInjected {
   goForward(tabId: TabId): void
   /** Restore a saved address or reload its page. @param tabId - owning tab. */
   reload(tabId: TabId): void
+  /** @param tabId - owning tab. @param profile - storage identity for new navigations. */
+  setProfile(tabId: TabId, profile: DesktopBrowserProfile): void
   /** @param tabId - owning tab. @param enabled - provider's optional sandbox control. */
   setSandbox(tabId: TabId, enabled: boolean): void
 }
@@ -262,6 +276,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
     goBack: (id) => { controller(id)?.goBack() },
     goForward: (id) => { controller(id)?.goForward() },
     reload: (id) => { controller(id)?.reload() },
+    setProfile: (id, profile) => { controller(id)?.setProfile(profile) },
     setSandbox: (id, enabled) => { controller(id)?.setSandbox(enabled) },
   }
 }

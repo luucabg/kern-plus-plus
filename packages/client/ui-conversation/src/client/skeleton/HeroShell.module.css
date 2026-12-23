@@ -252,3 +252,24 @@
   line-height: 18px;
   color: var(--dsw-alias-state-error-primary);
 }
+
+.headline {
+  flex-direction: column;
+  gap: 14px;
+  font-size: clamp(24px, 2.45vw, 32px);
+  font-weight: 580;
+  line-height: 1.24;
+  letter-spacing: -.032em;
+}
+
+.fishHitbox svg { width: 43px; height: 43px; }
+@media (prefers-reduced-motion: no-preference) {
+  .headline { animation: enter 290ms var(--kern-ease) both; }
+  .fishHitbox svg { transition: transform 230ms var(--kern-ease); }
+  .fishHitbox:hover svg { transform: translateY(-2px) rotate(-5deg); }
+}
+@media (max-height: 610px) {
+  .headline { flex-direction: row; font-size: 23px; }
+  .fishHitbox svg { width: 26px; height: 26px; }
+}
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

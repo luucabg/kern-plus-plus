@@ -49,3 +49,24 @@ it('clears a failed load when the main page retries without a toolbar command', 
     host.remove()
   }
 })
+
+it('drops private addresses and resets the document when switching identities', async () => {
+  const persist = vi.fn()
+  const bridge: DesktopBrowserBridge = { acquire: vi.fn(), release: vi.fn(), onOpenRequested: vi.fn() }
+  const frame = new ElectronWebViewImpl({ initial: undefined, persist, openRequested: vi.fn() },
+    bridge, async () => 'cwd:/workspace', new ElectronWebviewPresentation({ mounted: vi.fn(), unmounted: vi.fn() }))
+  const page = { kind: 'https' as const, url: 'https://example.test/docs?code=secret#fragment', title: 'Private' }
+  expect(frame.getSnapshot().profile).toBe('personal')
+  frame.loadUrl(page)
+  expect(JSON.stringify(persist.mock.calls)).not.toMatch(/secret|fragment|Private/)
+  frame.setProfile('temporary')
+  expect(frame.getSnapshot().target).toBeUndefined()
+  persist.mockClear()
+  frame.loadUrl(page)
+  expect(persist).not.toHaveBeenCalled()
+  frame.setProfile('workspace')
+  expect(frame.getSnapshot().target).toBeUndefined()
+  frame.loadUrl({ ...page, url: 'https://example.test/docs' })
+  expect(persist).toHaveBeenCalledWith(expect.objectContaining({ profile: 'workspace' }))
+  await frame.dispose()
+})

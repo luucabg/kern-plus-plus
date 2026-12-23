@@ -461,3 +461,25 @@
 .activity { display: flex; align-items: center; flex: none; }
 .activity:empty { display: none; }
 .activityExpanded { flex: 1; min-width: 0; }
+
+.root .card {
+  --dsw-elevation-stroke-color: var(--kern-line);
+  background: var(--kern-field);
+  border-radius: 20px;
+  box-shadow: 0 0 0 1px var(--kern-line), var(--kern-shadow);
+  padding-top: 12px;
+  gap: 14px;
+  transition: box-shadow 160ms var(--kern-ease);
+}
+
+.root .card:focus-within {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--kern-accent) 48%, var(--kern-line)), 0 0 0 4px var(--kern-focus), var(--kern-shadow);
+}
+
+.root .input { padding-inline: 18px; font-size: max(15px, 1em); }
+.root .placeholder { inset-inline: 18px; font-size: max(15px, 1em); }
+.hero .input { min-height: 54px; }
+.row { padding: 4px 11px 11px; }
+.root .primary:not(:disabled) { background: var(--kern-accent); color: var(--kern-accent-ink); }
+.root .primary:disabled { background: var(--kern-selected); color: var(--kern-muted); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .root .card { transition: none; } }

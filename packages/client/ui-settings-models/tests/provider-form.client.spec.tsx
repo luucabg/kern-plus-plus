@@ -1256,6 +1256,24 @@ describe('hand-declared providers', () => {
     return { ...scripted, onClose }
   }
 
+  it('creates the Vultr Flash preset with reasoning and lossless tool replay enabled', async () => {
+    const { mutate, set, onClose } = mountCard()
+    fireEvent.click(screen.getByRole('button', { name: 'Vultr' }))
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'synthetic-only' } })
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(firstMutate(mutate)).toMatchObject({
+      ops: [{ path: ['providers', 'vultr'], value: {
+        baseURL: 'https://api.vultrinference.com/v1', api: 'openai-completions', reasoning: 'medium',
+        models: [{ id: 'deepseek-v4.1-flash-1214:free', compat: {
+          thinkingFormat: 'deepseek', requiresThinkingAsText: false, requiresReasoningContentOnAssistantMessages: true,
+        } }],
+      } }],
+    })
+    expect(set).toHaveBeenCalledWith('VULTR_API_KEY', 'synthetic-only')
+    expect(JSON.stringify(firstMutate(mutate))).not.toContain('synthetic-only')
+  })
+
   it('creates a custom provider without changing the default model', async () => {
     const { face, mutate, set, onClose } = mountCard()
     const initialize = vi.spyOn(ctxWith(face).remote.models, 'initializeDefaultModel')

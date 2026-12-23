@@ -16,6 +16,7 @@ export type BrowserFailure = { readonly kind: 'address'; readonly reason: Browse
 
 /** Serializable record; providers retain the history they can restore. */
 export interface BrowserTabState {
+  readonly profile?: 'personal' | 'workspace'
   readonly entries: readonly BrowserHistoryEntry[]
   readonly index: number
   readonly request: { readonly revision: number; readonly target: BrowserTarget } | undefined

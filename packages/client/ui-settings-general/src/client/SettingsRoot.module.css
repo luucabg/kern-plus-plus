@@ -353,3 +353,26 @@
    ui-web base.css's body-portal subtraction covers it wherever it overlaps a
    chrome row's drag — including above every column, which an in-root overlay
    could not promise once a chrome row declares drag itself. */
+
+.kernShortcuts { display: grid; gap: 2px; }
+.kernShortcuts button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding-inline: 11px;
+  font: inherit;
+  color: var(--kern-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.kernShortcuts button:hover { background: var(--kern-hover); }
+.mask { background: #10101b4d; }
+.panel { box-shadow: 0 16px 70px -10px #0e0a2340, 0 0 0 1px var(--kern-line); }
+.navTitle, .nav { background: var(--kern-panel); border-right: 1px solid var(--kern-line); }
+.navCell { border-radius: 8px; height: 36px; }
+.navCell[aria-current='true'] { background: var(--kern-selected); color: var(--kern-foreground); font-weight: 600; }
+.navCell[aria-current='true'] .navIcon { color: var(--kern-accent); }
+@media (min-width: 900px) { .panel { width: min(940px, calc(100vw - 80px)); grid-template-columns: 220px minmax(0, 1fr); } }

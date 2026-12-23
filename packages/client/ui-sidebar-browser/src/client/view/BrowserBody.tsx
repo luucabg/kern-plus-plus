@@ -45,7 +45,7 @@ function useBrowserDraft(url: string | undefined, revision: number): readonly [s
 
 /** Render provider-neutral navigation state and optional controls. */
 export function BrowserBody(props: BrowserBodyProps): ReactNode {
-  const { mount, loadUrl, restore, goBack, goForward, reload, setSandbox, useBrowserState, useStore, useTabInfo, t } = props
+  const { mount, loadUrl, restore, goBack, goForward, reload, setProfile, setSandbox, useBrowserState, useStore, useTabInfo, t } = props
   const { tab } = useTabInfo()
   useEffect(() => tab.actions.bindCommands({ refresh: () => { reload(tab.id) } }), [tab.actions, tab.id, reload])
   const saved = useStore(state => state.byTab[tab.id])
@@ -74,7 +74,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const sandboxed = frame.sandboxEnabled
   const failure = state?.addressFailure
   const error = frame.error
-  const submit = (event: SyntheticEvent): void => { event.preventDefault(); loadUrl(tab.id, draft) }
+  const submit = (event: SyntheticEvent): void => { event.preventDefault(); loadUrl(tab.id, submittedAddress(draft)) }
 
   const restoreTab = useCallback((): void => { restore(tab.id) }, [restore, tab.id])
 
@@ -98,6 +98,18 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
           <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
         </div>
+        {frame.profile !== undefined && <select className={css.profile} aria-label={t('profile.label')}
+          title={t('profile.label')} value={frame.profile} onChange={(event) => {
+            const profile = event.currentTarget.value
+            if (profile === 'personal' || profile === 'workspace' || profile === 'temporary') {
+              initialUrl.current = undefined
+              setProfile(tab.id, profile)
+            }
+          }}>
+          <option value="personal">{t('profile.personal')}</option>
+          <option value="workspace">{t('profile.workspace')}</option>
+          <option value="temporary">{t('profile.temporary')}</option>
+        </select>}
         <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>
@@ -132,4 +144,16 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       {unknown && <p className={css.limit}>{t('address.unknown')}</p>}
     </div>
   )
+}
+
+// Only explicit address-bar submissions can become searches. Never send local paths,
+// host:port pairs, credentials, rejected schemes or programmatic requests to a search engine.
+function submittedAddress(value: string): string {
+  const input = value.trim()
+  if (/^localhost(?::|$)/iu.test(input) || /[:@/\\?#=]/u.test(input) || input.length > 63) return value
+  if (/(?:^|\s)(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|bearer\s)|[a-z0-9-]{25,}/iu.test(input)) return value
+  if (/^[\p{L}\p{M}][\p{L}\p{M}\p{N} -]{0,62}$/u.test(input)) {
+    return 'https://duckduckgo.com/?q=' + encodeURIComponent(input)
+  }
+  return value
 }

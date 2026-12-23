@@ -431,7 +431,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     </Tooltip>
   )
   // A provider with no native key authentication has no key for this field to store.
-  const keylessNativeAuth = nativeAuth?.env.length === 0 && nativeAuth.oauth
+  const keylessNativeAuth = draft['chatGPTOnly'] === true || (nativeAuth?.env.length === 0 && nativeAuth.oauth)
   const keyPlaceholder = keyHint === undefined || props.credentialRequired === true
     ? t('keyPlaceholder')
     : t('keyPlaceholderFallback').replace('{hint}', () => keyHint)

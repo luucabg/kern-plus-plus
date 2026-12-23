@@ -16,10 +16,13 @@ export interface DesktopBrowserOpenRequest {
   readonly url: string
 }
 
+/** Storage selected by the human in the desktop browser toolbar. */
+export type DesktopBrowserProfile = 'personal' | 'workspace' | 'temporary'
+
 /** Origin-scoped operations; no Electron objects or arbitrary IPC cross this interface. */
 export interface DesktopBrowserBridge {
   /** @param workspace - resolved storage account. @returns one approved guest reservation. */
-  acquire(workspace: string): Promise<DesktopBrowserReservation>
+  acquire(workspace: string, profile?: DesktopBrowserProfile): Promise<DesktopBrowserReservation>
   /** @param lease - the caller's reservation. @returns after its guest has been destroyed. */
   release(lease: DesktopBrowserLeaseId): Promise<void>
   /** @param lease - originating guest. @param listener - approved URL consumer. @returns unsubscribe callback. */
