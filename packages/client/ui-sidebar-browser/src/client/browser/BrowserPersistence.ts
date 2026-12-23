@@ -34,6 +34,19 @@ export function currentBrowserTarget(state: BrowserTabState | undefined): Browse
 }
 
 /**
+ * Strip query data, fragments and sensitive paths from saved pages and local suggestions.
+ * @param target - original navigation target with a validated HTTP(S) URL.
+ * @returns an address hint with the hostname in place of the page title.
+ */
+export function resumable(target: BrowserTarget): BrowserTarget {
+  const url = new URL(target.url)
+  url.search = ''
+  url.hash = ''
+  if (/%|(?:auth|login|invite|reset|token|callback|verify|magic|session|secret)|[a-z0-9_-]{32}/iu.test(url.pathname)) url.pathname = '/'
+  return { kind: target.kind, url: url.href, title: url.hostname }
+}
+
+/**
  * Checkpoint an observed address without serializing native history.
  * @param target - current address.
  * @param revision - navigation generation.

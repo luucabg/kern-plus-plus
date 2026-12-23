@@ -83,6 +83,70 @@
   border-radius: var(--dsw-radius-sm);
 }
 
+.engine {
+  position: absolute;
+  inset: 0 auto 0 1px;
+  display: flex;
+  align-items: center;
+}
+
+.engine .tool {
+  width: 35px;
+  height: 24px;
+  gap: 1px;
+}
+
+.engine .tool[aria-expanded='true'] {
+  color: var(--kern-foreground);
+  background: var(--kern-hover);
+}
+
+.engine + .address {
+  padding-left: 40px;
+  border-radius: 9px;
+}
+
+.suggestions {
+  position: absolute;
+  top: calc(100% + 5px);
+  z-index: 4;
+  right: 0;
+  left: 0;
+  padding: 4px;
+  margin: 0;
+  color: var(--kern-foreground);
+  background: var(--kern-panel);
+  border: 1px solid var(--kern-line);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 14%);
+}
+
+.suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  cursor: pointer;
+  border-radius: 6px;
+  font: var(--dsw-font-xxs-12);
+}
+
+.suggestions svg {
+  flex: none;
+  color: var(--kern-muted);
+}
+
+.suggestions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggestions li:hover,
+.suggestions li[aria-selected='true'] {
+  background: var(--kern-hover);
+}
+
 .addressGo {
   position: absolute;
   top: 0;

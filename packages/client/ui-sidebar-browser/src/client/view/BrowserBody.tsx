@@ -1,22 +1,23 @@
 /** Common browser chrome; a presentation adapter attaches the page inside its content container. */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { SyntheticEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import {
   Button,
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
   IconGlobeOutlineRegular,
-  IconLinkOutlineRegular,
   IconRefreshOutlineRegular, Tooltip,
   IconRightUpOutlineRegular,
   SHIELD_OUTLINE_PATH,
   ICON_REGULAR_STROKE,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SearchEngine } from '../browser/addressBar.ts'
 import type { BrowserInjected } from '../browser/BrowserController.ts'
 import { emptyBrowserFrame } from '../browser/BrowserFrame.ts'
 import { currentBrowserTarget } from '../browser/BrowserPersistence.ts'
 import type { BrowserStore } from '../browser/store.ts'
+import { AddressBar } from './AddressBar.tsx'
 import { AgentBar, AgentOverlay } from './AgentBar.tsx'
 import type { DesktopBrowserControl } from '../../types.ts'
 import css from './Browser.module.css'
@@ -46,12 +47,6 @@ export type BrowserBodyProps = PropsRuntime<'sidebar.right.pane.tab'>
   & PropsLocale<'sidebarBrowser'>
   & InjectFace<BrowserInjected>
 
-function useBrowserDraft(url: string | undefined, revision: number): readonly [string, (value: string) => void] {
-  const [edit, setEdit] = useState<{ readonly revision: number; readonly value: string }>()
-  return [edit?.revision === revision ? edit.value : url ?? '',
-    (value) => { setEdit({ revision, value }) }]
-}
-
 /** Render provider-neutral navigation state and optional controls. */
 export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const { mount, loadUrl, restore, goBack, goForward, reload, setProfile, setSandbox, useBrowserState, useStore, useTabInfo, t } = props
@@ -70,7 +65,6 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const frame = state?.frame ?? EMPTY_FRAME
   const restoreTarget = state === undefined ? currentBrowserTarget(initial.current) : state.restoreTarget
   const target = frame.target ?? restoreTarget
-  const [draft, setDraft] = useBrowserDraft(target?.url ?? initialUrl.current, state?.addressRevision ?? 0)
 
   useLayoutEffect(() => {
     const hide = mount({
@@ -103,22 +97,25 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const sandboxed = frame.sandboxEnabled
   const failure = state?.addressFailure
   const error = frame.error
-  const submit = (event: SyntheticEvent): void => { event.preventDefault(); loadUrl(tab.id, submittedAddress(draft)) }
 
   const profile = frame.profile !== undefined && <select className={css.profile} aria-label={t('profile.label')}
-          title={t('profile.label')} value={frame.profile} onChange={(event) => {
-            const profile = event.currentTarget.value
-            if (profile === 'personal' || profile === 'workspace' || profile === 'temporary') {
-              initialUrl.current = undefined
-              setProfile(tab.id, profile)
-            }
-          }}>
-          <option value="personal">{t('profile.personal')}</option>
-          <option value="workspace">{t('profile.workspace')}</option>
-          <option value="temporary">{t('profile.temporary')}</option>
-        </select>
+    title={t('profile.label')} value={frame.profile} onChange={(event) => {
+      const profile = event.currentTarget.value
+      if (profile === 'personal' || profile === 'workspace' || profile === 'temporary') {
+        initialUrl.current = undefined
+        setProfile(tab.id, profile)
+      }
+    }}>
+    <option value="personal">{t('profile.personal')}</option>
+    <option value="workspace">{t('profile.workspace')}</option>
+    <option value="temporary">{t('profile.temporary')}</option>
+  </select>
   const decide = useCallback((decision: DesktopBrowserControl) =>
     props.controlAgent(tab.id, decision), [props.controlAgent, tab.id])
+  const navigate = useCallback((value: string, engine?: SearchEngine): void => {
+    loadUrl(tab.id, value, engine)
+  }, [loadUrl, tab.id])
+  const suggest = useCallback((query: string) => props.recentPages(tab.id, query), [props.recentPages, tab.id])
   const restoreTab = useCallback((): void => { restore(tab.id) }, [restore, tab.id])
 
   return (
@@ -128,27 +125,15 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       event.preventDefault()
       focusAddress()
     }}>
-      <form className={css.toolbar} onSubmit={submit}>
+      <div className={css.toolbar}>
         <button type="button" className={css.tool} aria-label={t('back')} title={t('back')} disabled={!frame.canGoBack} onClick={() => { goBack(tab.id) }}><IconChevronLeftOutlineRegular /></button>
         <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={!frame.canGoForward} onClick={() => { goForward(tab.id) }}><IconChevronRightOutlineRegular /></button>
         <Tooltip label={t('reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
           <button type="button" className={css.tool} aria-label={t('reload')} aria-keyshortcuts={tab.refreshShortcut?.aria} disabled={target === undefined || mountEpoch === 0} onClick={() => { reload(tab.id) }}><IconRefreshOutlineRegular /></button>
         </Tooltip>
-        <div className={css.addressBox}>
-          <input
-            ref={address}
-            autoComplete="off"
-            aria-keyshortcuts={isKern ? isMac ? 'Meta+L' : 'Control+L' : undefined}
-            className={[css.address, unknown ? css.addressUnknown : ''].join(' ')}
-            value={draft}
-            aria-label={t('address.placeholder')}
-            placeholder={t('address.placeholder')}
-            spellCheck={false}
-            onChange={(event) => { setDraft(event.currentTarget.value) }}
-          />
-          {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
-          <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
-        </div>
+        <AddressBar input={address} t={t} url={target?.url ?? initialUrl.current} revision={state?.addressRevision ?? 0}
+          shortcut={isKern ? isMac ? 'Meta+L' : 'Control+L' : undefined} visible={tab.visible} unknown={unknown}
+          navigate={navigate} suggest={suggest} />
         {!frame.agent && profile}
         <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
@@ -161,7 +146,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           aria-pressed={!sandboxed}
           onClick={() => { setSandbox(tab.id, !sandboxed) }}
         ><SandboxPolicyIcon sandboxed={sandboxed} /></button>}
-      </form>
+      </div>
       {frame.agent && (
         <AgentBar useRoute={props.useBrowserRoute} state={frame.agent} url={externalUrl} ready={!frame.loading && frame.address === 'observed' && !error}
           visible={tab.visible} session={props.sessionId} decide={decide}>
@@ -187,29 +172,17 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         {restoreTarget === undefined && (target === undefined || frame.loading) && error === undefined && <div className={css.placeholder}>
           {isKern && frame.profile && target === undefined
             ? <div className={css.welcome}>
-                <span className={css.globe}><IconGlobeOutlineRegular size={30} /></span>
-                <h2>{t(`profile.${frame.profile}`)} browser</h2>
-                <p>{profiles[frame.profile]} Only tabs you share are available to the agent.</p>
-                <button type="button" onClick={focusAddress}>
-                  <span>{t('address.placeholder')}</span><kbd>{isMac ? '⌘ L' : 'Ctrl L'}</kbd>
-                </button>
-              </div>
+              <span className={css.globe}><IconGlobeOutlineRegular size={30} /></span>
+              <h2>{t(`profile.${frame.profile}`)} browser</h2>
+              <p>{profiles[frame.profile]} Only tabs you share are available to the agent.</p>
+              <button type="button" onClick={focusAddress}>
+                <span>{t('address.placeholder')}</span><kbd>{isMac ? '⌘ L' : 'Ctrl L'}</kbd>
+              </button>
+            </div>
             : <div className={css.start}>{t(target === undefined ? 'start' : 'loading')}</div>}
         </div>}
       </div>
       {unknown && <p className={css.limit}>{t('address.unknown')}</p>}
     </div>
   )
-}
-
-// Only explicit address-bar submissions can become searches. Never send local paths,
-// host:port pairs, credentials, rejected schemes or programmatic requests to a search engine.
-function submittedAddress(value: string): string {
-  const input = value.trim()
-  if (/^localhost(?::|$)/iu.test(input) || /[:@/\\?#=]/u.test(input) || input.length > 63) return value
-  if (/(?:^|\s)(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|bearer\s)|[a-z0-9-]{25,}/iu.test(input)) return value
-  if (/^[\p{L}\p{M}][\p{L}\p{M}\p{N} -]{0,62}$/u.test(input)) {
-    return 'https://duckduckgo.com/?q=' + encodeURIComponent(input)
-  }
-  return value
 }

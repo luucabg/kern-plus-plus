@@ -84,14 +84,76 @@ afterEach(async () => {
   lifetimes.clear()
   localStorage.clear()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('BrowserBody', () => {
+  it('searches only on submit, remembers the selected engine and keeps programmatic opens literal', async () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+    const { view, remount } = mountBrowser()
+    const input = view.getByLabelText(zh['address.placeholder'])
+    fireEvent.change(input, { target: { value: 'ss' } })
+    expect(view.container.querySelector('iframe')).toBeNull()
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => {
+      expect(view.container.querySelector('iframe')?.getAttribute('src')).toBe('https://www.google.com/search?q=ss')
+    })
+    fireEvent.click(view.getByRole('button', { name: 'Search engine, Google' }))
+    fireEvent.click(await view.findByText('DuckDuckGo'))
+    fireEvent.change(input, { target: { value: 'C++ & Rust?' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => {
+      expect(view.container.querySelector('iframe')?.getAttribute('src')).toBe('https://duckduckgo.com/?q=C%2B%2B%20%26%20Rust%3F')
+    })
+    view.unmount()
+    const resumed = remount()
+    expect(resumed.getByRole('button', { name: 'Search engine, DuckDuckGo' })).toBeDefined()
+    resumed.unmount()
+    const opened = mountBrowser({ url: 'ss' })
+    await waitFor(() => { expect(opened.view.container.querySelector('iframe')?.getAttribute('src')).toBe('https://ss/') })
+  })
+
+  it('offers completed pages locally and explicitly selects a sanitized match with the keyboard', () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+    const state = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), profile: 'personal' })
+    const loadUrl = vi.fn()
+    const { view, injected } = mountBrowser(undefined, { createPage: () => ({
+      presentation: { mount: () => () => {} },
+      frame: { getSnapshot: () => state.getSnapshot(), subscribe: listener => state.subscribe(listener),
+        loadUrl, goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(), dispose: async () => {} },
+    }) })
+    const target = { kind: 'https' as const, title: 'Private title', url: 'https://docs.example/api?key=test#header' }
+    const observed = { ...state.getSnapshot(), target, address: 'observed' as const }
+    act(() => { state.set({ ...observed, loading: true }) })
+    expect(injected.recentPages(TAB, 'docs')).toEqual([])
+    act(() => { state.set(observed) })
+    const input = view.getByRole('combobox', { name: zh['address.placeholder'] })
+    fireEvent.change(input, { target: { value: 'doc' } })
+    expect(view.getByRole('option', { name: 'https://docs.example/api' }).textContent).toBe('https://docs.example/api')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(view.queryByRole('listbox')).toBeNull()
+    fireEvent.change(input, { target: { value: 'docs' } })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    const selected = view.getByRole('option', { name: 'https://docs.example/api' })
+    expect(input.getAttribute('aria-activedescendant')).toBe(selected.id)
+    // The dock focuses the pane on pointerdown unless the hit is inside a focusable control.
+    expect(selected.getAttribute('tabindex')).toBe('-1')
+    expect(loadUrl).not.toHaveBeenCalled()
+    fireEvent.submit(input.closest('form')!)
+    expect(loadUrl).toHaveBeenCalledExactlyOnceWith({ ...target, title: 'docs.example', url: 'https://docs.example/api' })
+    act(() => { state.set({ ...emptyBrowserFrame(), profile: 'workspace' }) })
+    expect(injected.recentPages(TAB, 'docs')).toEqual([])
+    act(() => { state.set({ ...observed, profile: 'temporary' }) })
+    expect(injected.recentPages(TAB, 'docs')).toEqual([])
+    act(() => { state.set({ ...observed, profile: 'workspace', error: { code: -105, description: 'failed' } }) })
+    expect(injected.recentPages(TAB, 'docs')).toEqual([])
+  })
+
   it('selects the address for a new tab and refocuses only the active browser from a page', async () => {
     vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
     try {
       const { view } = mountBrowser()
-      const input = view.getByRole('textbox') as HTMLInputElement
+      const input = view.getByRole('combobox', { name: zh['address.placeholder'] }) as HTMLInputElement
       await waitFor(() => { expect(document.activeElement === input).toBe(true) })
       fireEvent.change(input, { target: { value: 'sample query' } })
       input.blur()

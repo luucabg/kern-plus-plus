@@ -6,7 +6,8 @@ import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selec
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BrowserFrameState } from './BrowserFrame.ts'
 import type { BrowserPage, BrowserPageFactory } from './BrowserPage.ts'
-import { currentBrowserTarget, type BrowserTabState } from './BrowserPersistence.ts'
+import { parseAddressBar, type SearchEngine } from './addressBar.ts'
+import { currentBrowserTarget, resumable, type BrowserTabState } from './BrowserPersistence.ts'
 import type { BrowserStore } from './store.ts'
 import { parseBrowserAddress, type BrowserAddressFailure, type BrowserTarget } from './url.ts'
 
@@ -28,6 +29,7 @@ export interface BrowserControllerOptions {
   readonly actions: BoundActions<BrowserStore>
   readonly createPage: BrowserPageFactory
   readonly openTab: (url: string) => void
+  readonly onVisit?: (frame: BrowserFrameState) => void
 }
 
 /** Owns input validation and page lifetime without inspecting the carrier type. */
@@ -67,6 +69,8 @@ export class BrowserController implements HostObservable<BrowserControllerState>
       const current = this.store.getSnapshot()
       const frame = this.page.frame.getSnapshot()
       const changed = frame.target?.url !== current.frame.target?.url
+      if (frame.address === 'observed' && !frame.loading && !frame.error
+        && (changed || current.frame.loading || current.frame.address !== 'observed')) options.onVisit?.(frame)
       this.store.set({ frame, restoreTarget: frame.target === undefined ? currentBrowserTarget(this.checkpoint) : undefined,
         addressFailure: changed ? undefined : current.addressFailure,
         addressRevision: current.addressRevision + Number(changed) })
@@ -108,10 +112,13 @@ export class BrowserController implements HostObservable<BrowserControllerState>
   /**
    * Validate an address before navigation, publishing invalid input for correction.
    * @param value - address-bar or typed-open input.
+   * @param engine - set only for a human address-bar submission.
    */
-  loadUrl(value: string): void {
+  loadUrl(value: string, engine?: SearchEngine): void {
     if (this.disposed) return
-    const parsed = parseBrowserAddress(value, this.options.applicationOrigin)
+    const parsed = engine === undefined
+      ? parseBrowserAddress(value, this.options.applicationOrigin)
+      : parseAddressBar(value, engine, this.options.applicationOrigin)
     if (!parsed.ok) { this.addressFailed(parsed.reason); return }
     this.command(() => { this.page.frame.loadUrl(parsed.target) })
   }
@@ -217,8 +224,10 @@ export interface BrowserInjected {
   dispose(): Promise<void>
   /** @param actions - writer from a recreated Session binding. */
   rebind(actions: BoundActions<BrowserStore>): void
-  /** @param tabId - owning tab. @param value - address input. */
-  loadUrl(tabId: TabId, value: string): void
+  /** Only a manual submission can opt into a search engine. */
+  loadUrl(tabId: TabId, value: string, engine?: SearchEngine): void
+  /** Look up locally observed pages in this session and the current tab's profile. */
+  recentPages(tabId: TabId, query: string): readonly string[]
   /** @param tabId - tab whose saved address the user requested to restore. */
   restore(tabId: TabId): void
   /** @param tabId - owning tab. */
@@ -246,6 +255,14 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
   isTabOpen: (tabId: TabId) => boolean,
   modelDirectory?: () => HostObservable<ModelDirectoryState> | undefined): BrowserInjected {
   let currentActions = actions
+  // Only live tabs in this session share suggestions. Never index a page title, query, fragment or temporary visit.
+  const recent = { personal: [] as string[], workspace: [] as string[] }
+  const onVisit = ({ profile, target }: BrowserFrameState): void => {
+    if (!profile || profile === 'temporary' || !target) return
+    const { url } = resumable(target)
+    if (url.length > 512) return
+    recent[profile] = [url, ...recent[profile].filter(entry => entry !== url)].slice(0, 32)
+  }
   const controllers = new Map<TabId, {
     readonly signal: AbortSignal
     readonly controller: BrowserController
@@ -263,9 +280,10 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
           held.signal.removeEventListener('abort', held.forget)
           void held.controller.dispose()
         }
-        const created = new BrowserController({ ...request, actions: currentActions, createPage })
+        const created = new BrowserController({ ...request, actions: currentActions, createPage, onVisit })
         const forget = (): void => {
           controllers.delete(tabId)
+          if (controllers.size === 0) { recent.personal = []; recent.workspace = [] }
           // Plugin unload also aborts occurrences; only layout removal deletes saved navigation.
           if (!isTabOpen(tabId)) currentActions.forget(tabId)
         }
@@ -289,7 +307,16 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
       currentActions = actions
       for (const { controller } of controllers.values()) controller.rebind(actions)
     },
-    loadUrl: (id, value) => { controller(id)?.loadUrl(value) },
+    loadUrl: (id, value, engine) => { controller(id)?.loadUrl(value, engine) },
+    recentPages(id, query) {
+      const profile = controller(id)?.getSnapshot().frame.profile
+      const needle = query.trim().toLowerCase()
+      if (!profile || profile === 'temporary' || !needle || needle.length > 512) return []
+      return recent[profile].filter((url) => {
+        const label = needle.includes('://') ? url : url.slice(url.indexOf('://') + 3)
+        return label.toLowerCase().includes(needle) && url !== query
+      }).slice(0, 4)
+    },
     restore: (id) => { controller(id)?.restore() },
     goBack: (id) => { controller(id)?.goBack() },
     goForward: (id) => { controller(id)?.goForward() },

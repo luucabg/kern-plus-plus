@@ -2,7 +2,9 @@
 
 ## Start on Windows
 
-On a prepared checkout, double-click **[Kern++.cmd](Kern%2B%2B.cmd)**. Keep the launcher open. On Windows the app’s close button hides the window. Launch it again to bring it back. After updating, choose **Application → Exit** before relaunching to load the new desktop code. For a fresh checkout, follow [Build from source](#build-from-source).
+On a prepared checkout, double-click **[Kern++.cmd](Kern%2B%2B.cmd)**. Keep the launcher open. On Windows the app’s close button hides the window. Launch it again to bring it back. For a fresh checkout, follow [Build from source](#build-from-source).
+
+The desktop keeps the interface loaded at startup while the project rebuilds. To use a new build, wait for it to finish, choose **Application → Exit**, then open **Kern++.cmd** again.
 
 If the workspace stays empty for ten seconds, choose **Reload workspace**. The button goes away if the client finishes loading. Opening the launcher again also rechecks an empty view before reloading it. A mounted session keeps its drafts. If the view still fails to open, choose **Application → Exit** and start Kern++ again. Keep your browser profile and workspace data in place.
 
@@ -11,6 +13,12 @@ If the workspace stays empty for ten seconds, choose **Reload workspace**. The b
 3. Give the agent a success criterion and the project's test command. For example, ask it to reproduce a failing test, make the smallest appropriate change, rerun it and list any checks it skipped.
 4. Use **Files** and **Terminal** to inspect the work. For a running web app, open **Browser**, enter the local URL and choose **Share with agent**. Confirm that the tab and the origin are correct before sharing.
 5. Review the diff and the observed results. If a request fails, return to its conversation and use **Continue generating** when offered. Check the last completed action before resuming a task with side effects.
+
+## Search in the browser
+
+Press **Ctrl+T** to open a tab and **Ctrl+L** to focus its address bar. Press **Enter** to visit an address or search Google. Use the magnifying glass to choose DuckDuckGo instead. Kern++ remembers the choice on this device. If a site asks for verification, complete it yourself or choose the other engine and submit your search again.
+
+Suggestions use recent pages from the same conversation and browser profile. Choose one with the arrow keys and **Enter**, or press **Escape** to dismiss the list. Kern++ keeps this list in memory, omits query strings and fragments, and clears it when you close the conversation's last browser tab. Temporary tabs skip suggestions. Typing does not send queries to either search engine. The agent's web search tool has its own provider settings.
 
 ## Models and accounts
 

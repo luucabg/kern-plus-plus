@@ -4,17 +4,8 @@ import type { DesktopBrowserBridge, DesktopBrowserControl, DesktopBrowserLeaseId
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
 import { emptyBrowserFrame, type BrowserFrame, type BrowserFrameState, type BrowserLoadError } from '../browser/BrowserFrame.ts'
 import type { BrowserPageOptions } from '../browser/BrowserPage.ts'
-import { browserAddressCheckpoint, currentBrowserTarget } from '../browser/BrowserPersistence.ts'
+import { browserAddressCheckpoint, currentBrowserTarget, resumable } from '../browser/BrowserPersistence.ts'
 import { parseBrowserAddress, type BrowserTarget } from '../browser/url.ts'
-
-// Navigation works with the original URL. The session only needs a safe restore hint.
-function resumable(target: BrowserTarget): BrowserTarget {
-  const url = new URL(target.url)
-  url.search = ''
-  url.hash = ''
-  if (/%|(?:auth|login|invite|reset|token|callback|verify|magic|session|secret)|[a-z0-9_-]{32}/iu.test(url.pathname)) url.pathname = '/'
-  return { kind: target.kind, url: url.href, title: url.hostname }
-}
 
 interface NavigationEvent extends Event { readonly isMainFrame: boolean }
 interface LoadFailureEvent extends NavigationEvent {
