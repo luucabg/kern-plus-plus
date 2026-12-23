@@ -14,7 +14,7 @@ interface Request {
   step: 'review' | 'perform'
 }
 
-export type PageResult = Partial<BrowserAgentBox> & { text?: string; label?: string; refused?: boolean }
+export type PageResult = Partial<BrowserAgentBox> & { text?: string; label?: string; link?: string; moved?: number; refused?: boolean }
 
 /**
  * Runs in a separate JS realm, with no Node, preload or access to the primary renderer.
@@ -66,10 +66,25 @@ export function operateDocument({ origin, token, command, step }: Request): Page
     }
     return refused
   }
+  // Many editors and SPAs keep the document fixed and scroll a nested pane. Prefer the
+  // pane under the middle of the visible content, never a form field or private surface.
+  const readingPane = (): Element => {
+    const page = document.scrollingElement ?? document.documentElement
+    let node = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+    for (let depth = 0; node && node !== page && depth < 40; depth++, node = node.parentElement) {
+      if (node.clientHeight < 100 || node.scrollHeight <= node.clientHeight + 2
+        || node.clientWidth < innerWidth * .35 || node.closest(exclude)) continue
+      if (/^(?:auto|scroll|overlay)$/u.test(getComputedStyle(node).overflowY)) return node
+    }
+    return page
+  }
   if (command.action === 'scroll') {
-    const before = scrollY
-    window.scrollBy({ top: Math.round(innerHeight * (command.direction === 'down' ? .78 : -.78)), behavior: 'instant' })
-    return { text: scrollY === before ? 'No further movement.' : 'Scrolled ' + command.direction + '. Inspect the new viewport.' }
+    const pane = readingPane()
+    const before = pane.scrollTop
+    const distance = Math.min(innerHeight, pane.clientHeight)
+    pane.scrollBy({ top: Math.round(distance * (command.direction === 'down' ? .78 : -.78)), behavior: 'instant' })
+    const moved = Math.round(pane.scrollTop - before)
+    return { moved, text: !moved ? 'No further movement.' : 'Scrolled ' + command.direction + ' by ' + Math.abs(moved) + ' pixels.' }
   }
 
   type Ref = { element: HTMLElement; name: string; signature: string; box: BrowserAgentBox; field: boolean }
@@ -89,10 +104,11 @@ export function operateDocument({ origin, token, command, step }: Request): Page
     const name = redact((element.getAttribute('aria-label') || (field ? element.labels?.[0]?.innerText || element.placeholder
       : element.innerText) || element.title || '').slice(0, 360)).slice(0, 115)
     if (!name || sensitive.test(name) || name.includes('[private]')) return
-    if (element instanceof HTMLAnchorElement && (!/^https?:$/u.test(element.protocol) || element.download
+    if (element instanceof HTMLAnchorElement && (!/^https?:$/u.test(element.protocol) || element.hasAttribute('download')
       || element.username || element.password)) return
     const signature = JSON.stringify([element instanceof HTMLAnchorElement ? element.href : element.getAttribute('href'), element.getAttribute('type'), element.getAttribute('formaction'),
-      element.closest('form')?.action, element.getAttribute('name'), element.id, element.getAttribute('role')])
+      element.closest('form')?.action, element.getAttribute('name'), element.id, element.getAttribute('role'),
+      element.getAttribute('target'), element.getAttribute('ping'), element.getAttribute('rel'), element.getAttribute('formtarget')])
     return { element, name, signature, box, field }
   }
   if (command.action === 'inspect') {
@@ -126,7 +142,9 @@ export function operateDocument({ origin, token, command, step }: Request): Page
       const line = redact(value)
       if (line && !sensitive.test(line)) content += line + '\n'
     }
-    return { text: JSON.stringify({ visibleText: content.trim(), controls, moreBelow: scrollY + innerHeight < document.documentElement.scrollHeight - 2 }) }
+    const pane = readingPane()
+    return { text: JSON.stringify({ visibleText: content.trim(), controls,
+      moreAbove: pane.scrollTop > 2, moreBelow: pane.scrollTop + pane.clientHeight < pane.scrollHeight - 2 }) }
   }
   if (command.action !== 'click' && command.action !== 'fill') return refused
   const prev = world.kernElements?.get(command.target)
@@ -134,14 +152,21 @@ export function operateDocument({ origin, token, command, step }: Request): Page
   const ref = describe(prev.element)
   if (!ref || ref.name !== prev.name || ref.signature !== prev.signature || ref.field !== (command.action === 'fill')
     || Math.abs(ref.box.x - prev.box.x) * innerWidth > 5 || Math.abs(ref.box.y - prev.box.y) * innerHeight > 5) return refused
-  if (step === 'review') return { label: ref.name, ...ref.box }
+  if (step === 'review') {
+    const el = ref.element
+    const link = el instanceof HTMLAnchorElement && !el.closest('form') && !document.querySelector('base[target]')
+      && (!el.target || el.target === '_self') && !el.hasAttribute('ping') && !el.hasAttribute('onclick')
+      && !el.hasAttribute('role') && !el.hasAttribute('attributionsrc') && !el.hasAttribute('rel')
+      && el.href.length < 1024 ? el.href : undefined
+    return { label: ref.name, ...ref.box, ...(link ? { link } : {}) }
+  }
   delete world.kernElements
   if (command.action === 'fill' && ref.element instanceof HTMLInputElement) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(ref.element, command.text)
     ref.element.dispatchEvent(new Event('input', { bubbles: true }))
     ref.element.dispatchEvent(new Event('change', { bubbles: true }))
-    return { text: 'Entered text. Inspect to check the result.', ...ref.box }
+    return { text: 'Text entered.', ...ref.box }
   }
   ref.element.click()
-  return { text: 'Click dispatched. Inspect to verify the result.', ...ref.box }
+  return { text: 'Click dispatched.', ...ref.box }
 }

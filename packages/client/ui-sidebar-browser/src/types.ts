@@ -19,9 +19,12 @@ export interface DesktopBrowserOpenRequest {
 /** Storage selected by the human in the desktop browser toolbar. */
 export type DesktopBrowserProfile = 'personal' | 'workspace' | 'temporary'
 
+/** Bound to a single tab share. The agent cannot create or change the mode. */
+export type BrowserAccessMode = 'observe' | 'review' | 'navigate'
+
 /** Only the primary renderer may grant, resolve or revoke access. No state is persisted. */
 export type DesktopBrowserControl =
-  | { kind: 'share'; origin: string; session: string; route: string }
+  | { kind: 'share'; origin: string; session: string; route: string; mode?: BrowserAccessMode }
   | { kind: 'stop' }
   | { kind: 'resolve'; requestId: string; allow: boolean }
 
@@ -37,8 +40,9 @@ export interface BrowserAgentBox {
 export interface DesktopBrowserAgentState {
   phase: 'off' | 'ready' | 'review' | 'active'
   origin?: string
+  mode?: BrowserAccessMode
   review?: { id: string; detail: string; box?: BrowserAgentBox }
-  motion?: { id: string; action: string; box?: BrowserAgentBox }
+  motion?: { id: string; action: string; box?: BrowserAgentBox; direction?: 'up' | 'down' }
   note?: string
 }
 

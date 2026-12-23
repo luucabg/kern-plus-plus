@@ -1,15 +1,16 @@
 /** Tab grants live in Main, never in the agent, browser storage or conversation transcript. */
+import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import { z } from 'zod'
-import type { BrowserAgentBox, DesktopBrowserAgentState, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
+import type { BrowserAccessMode, BrowserAgentBox, DesktopBrowserAgentState, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
 import type { DesktopHostChannel } from './host-process.ts'
 import { operateDocument, type PageCommand, type PageResult } from './browser-document.ts'
 
 const key = z.string().min(1).max(512)
 const choice = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('share'), origin: key, session: key, route: key }),
+  z.strictObject({ kind: z.literal('share'), origin: key, session: key, route: key, mode: z.enum(['observe', 'review', 'navigate']).default('review') }),
   z.strictObject({ kind: z.literal('stop') }),
   z.strictObject({ kind: z.literal('resolve'), requestId: z.string().uuid(), allow: z.boolean() }),
 ])
@@ -34,6 +35,8 @@ interface Grant {
   origin: string
   session: string
   route: string
+  mode: BrowserAccessMode
+  following?: boolean
   capturing?: boolean
   timer: NodeJS.Timeout
   running?: AbortController
@@ -53,6 +56,29 @@ function allowedAddress(url: URL | null): url is URL {
     && !/[?#&](?:access[-_]?token|id[-_]?token|code|token|secret|password|api[-_]?key|session[-_]?id)=/iu.test(address)
 }
 
+// Route approval is deliberately narrow. Following a document does not run the site's click handler.
+function readingLink(origin: string, value: string, label = ''): boolean {
+  const url = URL.parse(value)
+  if (!allowedAddress(url) || url.origin !== origin || value.length > 1024) return false
+  if (!/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:docs?|help|guides?|manual|wiki|articles?|blog|news|reference|tutorials?|learn|examples|faq)(?:\/[a-z0-9_-]{1,72})*\/?(?:\.html?)?$/iu.test(url.pathname)
+    || url.search && !/^\?page=[1-9]\d{0,4}$/u.test(url.search)
+    || url.hash && !/^#[a-z][a-z0-9_-]{0,80}$/iu.test(url.hash)) return false
+  const path = [url.pathname, url.hash, label].join(' ')
+  return !/(?:^|[^a-z])(?:account|admin|allow|apply|approve|auth|billing|buy|cancel|cart|checkout|confirm|connect|create|deactivate|delete|disconnect|download|edit|erase|export|follow|grant|import|install|invite|join|key|leave|login|logout|new|order|pay|post|publish|purchase|register|remove|reset|revoke|save|send|settings|sign|submit|subscribe|token|unfollow|unsubscribe|update|upload|write|borrar|eliminar|pagar|comprar|enviar|salir|confirmar|cerrar)(?:[^a-z]|$)/iu.test(path)
+    && !/[^\x20-\x7e]/u.test(label)
+}
+
+// Electron operations can remain pending indefinitely when a guest is busy. Drop late values
+// (including captured frames) and let the caller release control without waiting for Chromium.
+async function interruptible<T>(signal: AbortSignal, operation: Promise<T>): Promise<T> {
+  const stopped = Promise.withResolvers<never>()
+  const abort = (): void => { stopped.reject(new BrowserError('Browser action stopped.')) }
+  signal.addEventListener('abort', abort, { once: true })
+  if (signal.aborted) abort()
+  try { return await Promise.race([stopped.promise, operation]) }
+  finally { signal.removeEventListener('abort', abort) }
+}
+
 function safeOrigin(guest: WebContents): string | undefined {
   if (guest.isDestroyed() || guest.isLoadingMainFrame()) return
   const url = URL.parse(guest.getURL())
@@ -65,7 +91,9 @@ function bounds(value: PageResult): { box?: BrowserAgentBox } {
 }
 
 function notify(grant: Grant, state: DesktopBrowserAgentState): void {
-  if (!grant.owner.isDestroyed()) grant.owner.send(DESKTOP_IPC.browserAgentState, { lease: grant.lease, state })
+  if (!grant.owner.isDestroyed()) grant.owner.send(DESKTOP_IPC.browserAgentState, {
+    lease: grant.lease, state: state.phase === 'off' ? state : { ...state, mode: grant.mode },
+  })
 }
 
 function check(grant: Grant, signal: AbortSignal): void {
@@ -77,14 +105,55 @@ async function documentStep(grant: Grant, signal: AbortSignal, cmd: PageCommand,
   check(grant, signal)
   const data = JSON.stringify({ origin: grant.origin, token: randomUUID().slice(0, 8), command: cmd, step })
   // Only JSON data enters the fixed isolated-world program. User activation is never synthesized.
-  const result = await grant.guest.executeJavaScriptInIsolatedWorld(1344, [{ code: '(' + script + ')(' + data + ')' }], false) as PageResult | undefined
+  const result = await interruptible(signal, grant.guest.executeJavaScriptInIsolatedWorld(
+    1344, [{ code: '(' + script + ')(' + data + ')' }], false,
+  ) as Promise<PageResult | undefined>)
   if (signal.aborted) throw new BrowserError('Browser action stopped.')
   if (!result || result.refused) throw new BrowserError('This page or control is private, hidden or changed. Inspect again or return control to the user.')
   return result
 }
 
-async function review(grant: Grant, signal: AbortSignal, cmd: PageCommand): Promise<void> {
-  const target = await documentStep(grant, signal, cmd, 'review')
+// Electron can resolve loadURL before isLoadingMainFrame becomes false. Wait for
+// the real transition, including cancellation, instead of guessing a delay.
+async function waitForPage(grant: Grant, signal: AbortSignal): Promise<void> {
+  if (!signal.aborted && !grant.guest.isDestroyed() && grant.guest.isLoadingMainFrame()) {
+    await once(grant.guest, 'did-stop-loading', { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) })
+  }
+  check(grant, signal)
+}
+
+async function follow(grant: Grant, signal: AbortSignal, link: string): Promise<void> {
+  check(grant, signal)
+  grant.following = true
+  const stop = (): void => { if (!grant.guest.isDestroyed()) grant.guest.stop() }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    await interruptible(signal, grant.guest.loadURL(link))
+    await waitForPage(grant, signal)
+    if (!readingLink(grant.origin, grant.guest.getURL())) throw new BrowserError('The destination changed.')
+  } catch {
+    if (signal.aborted) throw new BrowserError('Browser action stopped.')
+    throw new BrowserError('The page could not be opened safely. Inspect the tab or ask the user to navigate.')
+  } finally {
+    signal.removeEventListener('abort', stop)
+    delete grant.following
+  }
+}
+
+/** Include a fresh, bounded viewport in the same tool turn. Never repeat an action if observation fails. */
+async function observeChange(grant: Grant, signal: AbortSignal, status: string): Promise<{ text: string }> {
+  try {
+    await waitForPage(grant, signal)
+    const view = await documentStep(grant, signal, { action: 'inspect' }, 'perform')
+    check(grant, signal)
+    if (view.text) return { text: status + '\n' + view.text }
+  } catch {
+    if (signal.aborted) throw new BrowserError('Browser action stopped.')
+  }
+  return { text: status + ' View not ready. Inspect to verify before taking another action.' }
+}
+
+async function review(grant: Grant, signal: AbortSignal, cmd: PageCommand, target: PageResult): Promise<void> {
   check(grant, signal)
   const id = randomUUID()
   const decision = Promise.withResolvers<boolean>()
@@ -118,7 +187,7 @@ export class BrowserAgent {
       this.revoke()
       const timer = setTimeout(() => { this.revoke(lease, 'Sharing expired') }, leaseMs)
       timer.unref()
-      this.grant = { owner, guest, lease, origin: action.origin, session: action.session, route: action.route, timer }
+      this.grant = { owner, guest, lease, origin: action.origin, session: action.session, route: action.route, mode: action.mode, timer }
       notify(this.grant, { phase: 'ready', origin: action.origin })
       return true
     }
@@ -139,6 +208,12 @@ export class BrowserAgent {
     clearTimeout(current.timer)
     current.running?.abort()
     notify(current, { phase: 'off', note })
+  }
+
+  /** Keep an automatic document navigation confined even when the server redirects. */
+  permitsRedirect(lease: DesktopBrowserLeaseId, url: string): boolean {
+    const grant = this.grant
+    return grant?.lease !== lease || !grant.following || readingLink(grant.origin, url)
   }
 
   /** A different origin is never silently granted access. No pending choice survives a navigation. */
@@ -171,16 +246,37 @@ export class BrowserAgent {
     let motion: DesktopBrowserAgentState['motion']
     try {
       check(grant, signal)
+      if (grant.mode === 'observe' && args.action !== 'inspect' && args.action !== 'scroll') {
+        throw new BrowserError('Observe only. The user shared reading and scrolling, not input or screenshots.')
+      }
       notify(grant, { phase: 'active', origin: grant.origin, note: args.action })
-      if (['click', 'fill', 'capture'].includes(args.action)) await review(grant, signal, args)
+      if (args.action === 'click' || args.action === 'fill' || args.action === 'capture') {
+        const target = await documentStep(grant, signal, args, 'review')
+        check(grant, signal)
+        if (args.action === 'click' && grant.mode === 'navigate' && target.link && target.label
+          && target.link !== grant.guest.getURL() && readingLink(grant.origin, target.link, target.label)) {
+          const move = { id: randomUUID(), action: 'navigate', ...bounds(target) }
+          notify(grant, { phase: 'active', origin: grant.origin, motion: move, note: 'navigate' })
+          await follow(grant, signal, target.link)
+          motion = { id: move.id, action: 'navigate' }
+          return await observeChange(grant, signal, 'Opened a same-site document.')
+        }
+        await review(grant, signal, args, target)
+      }
       if (args.action === 'capture') grant.capturing = true
       const result = await documentStep(grant, signal, args, 'perform')
       if (args.action !== 'capture') {
         motion = { id: randomUUID(), action: args.action, ...bounds(result) }
-        return { text: result.text ?? 'Inspect to verify the result.' }
+        if (args.action === 'inspect') {
+          check(grant, signal)
+          return { text: result.text ?? 'No visible text.' }
+        }
+        if (args.action === 'scroll' && result.moved) motion.direction = result.moved < 0 ? 'up' : 'down'
+        notify(grant, { phase: 'active', origin: grant.origin, motion, note: 'observe' })
+        return await observeChange(grant, signal, result.text ?? 'Action dispatched.')
       }
       check(grant, signal)
-      const image = await grant.guest.capturePage()
+      const image = await interruptible(signal, grant.guest.capturePage())
       check(grant, signal)
       // Recheck the visible document after the asynchronous compositor read.
       // Discard the frame if a private field appeared while the image was in flight.

@@ -379,7 +379,40 @@
 .consent strong { font-weight: 600; }
 .consent bdi { unicode-bidi: isolate; }
 .consent p { margin: 5px 0 12px; color: var(--kern-muted); max-height: 24vh; overflow-y: auto; }
-.decisions { display: flex; justify-content: flex-end; gap: 7px; }
+.permissions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: none;
+  border-radius: 10px;
+  padding: 3px;
+  margin: 0;
+  min-width: 0;
+  background: var(--kern-hover);
+}
+.permissions label {
+  position: relative;
+  display: grid;
+  align-items: center;
+  font-weight: 550;
+  font-size: 12px;
+  text-align: center;
+  border-radius: 7px;
+  min-height: 31px;
+  padding: 2px 3px;
+  cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.permissions input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.permissions label:has(:checked) {
+  color: var(--kern-accent);
+  background: var(--kern-field);
+  box-shadow: 0 1px 3px #100f2821;
+}
+.permissions label:has(:focus-visible) { outline: 2px solid var(--kern-accent); outline-offset: 1px; }
+.level { font-weight: 550; color: var(--kern-accent); }
+.level::after { content: " · "; color: var(--kern-muted); }
+.escape { color: var(--kern-muted); font-size: 11.5px; margin-right: auto; }
+.decisions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .decisions button { padding: 7px 12px; }
 .decisions button:last-child { background: var(--kern-accent); color: var(--kern-accent-ink); }
 .decisions button:last-child:hover:enabled { background: color-mix(in srgb, var(--kern-accent) 86%, var(--kern-edge)); }
@@ -413,12 +446,30 @@
 }
 .pointerY { transition: transform .23s cubic-bezier(.29,.42,.3,1); }
 .pointer svg { margin: -2px 0 0 -2px; filter: drop-shadow(0 2px 4px #28126578); }
-.pointer[data-visible=true] { opacity: 1; }
+.pointer[data-visible=true] { opacity: 1; transition-delay: 0s; }
+.pointer[data-visible=false] { transition-delay: 0s, .32s; }
+.scrollCue {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  height: 50px;
+  width: 3px;
+  border-radius: 4px;
+  background: #9870ff;
+  box-shadow: 0 0 9px 2px #8666ff80;
+  animation: scrollFeedback .46s var(--kern-ease) both;
+}
+.scrollCue[data-direction=up] { --travel: -1; }
+@keyframes scrollFeedback {
+  from { transform: translateY(calc(-50% - var(--travel, 1) * 32px)) scaleY(.5); opacity: 0; }
+  30% { opacity: 1; }
+  to { transform: translateY(calc(-50% + var(--travel, 1) * 56px)); opacity: 0; }
+}
 .pointer i { position: absolute; top: -12px; left: -12px; height: 27px; width: 27px; border: 2px solid #8e6dff; border-radius: 100%; animation: agentTap .44s var(--kern-ease) forwards; }
 @keyframes agentReveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes agentFocus { from, 42% { opacity: 1; } to { opacity: 0; } }
 @keyframes agentTap { from { transform: scale(.2); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .agentBar *, .agentOverlay *, .agentOverlay::before, .agentOverlay::after { animation: none !important; transition: none !important; }
-  .pointer i, .agentTarget[data-review=false] { display: none; }
+  .pointer i, .scrollCue, .agentTarget[data-review=false] { display: none; }
 }

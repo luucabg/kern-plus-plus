@@ -12,7 +12,7 @@ In this run, DeepSeek reproduced three failing checks, changed one source file, 
 
 - **Code and verify.** Open a workspace, inspect files, run tests and review edits. Standard mode offers coding tools, planning and subagents. Chat mode keeps the project tools out of the conversation.
 - **Choose a model.** Connect an eligible ChatGPT plan through the official browser flow or configure a provider API. The reasoning control follows the selected model's capabilities.
-- **Share a tab.** Browse manually or share the visible page with one conversation. Inspect the target before allowing a click, fill or screenshot. Stop sharing directly from the browser.
+- **Share a tab.** Share one visible page with a conversation. Choose Observe only, Ask first or Read links. Check highlighted controls before granting input. Press Esc to stop sharing.
 - **Work with Windows apps.** The native Computer Use integration supports accessibility controls, screenshots and a live window view on supported configurations. Access depends on the selected app and permissions.
 
 <details>

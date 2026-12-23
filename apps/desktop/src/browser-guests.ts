@@ -9,6 +9,7 @@ interface GuestAgent {
   control(owner: WebContents, guest: WebContents, lease: DesktopBrowserLeaseId, decision: unknown): boolean
   revoke(lease: DesktopBrowserLeaseId): void
   navigate(lease: DesktopBrowserLeaseId, url: string): void
+  permitsRedirect(lease: DesktopBrowserLeaseId, url: string): boolean
 }
 
 interface GuestLease {
@@ -103,6 +104,10 @@ export class DesktopBrowserGuests {
    */
   bind(window: BrowserWindow, attachInput: (guest: WebContents, name: DesktopBrowserLeaseId) => () => void): void {
     const owner = window.webContents
+    owner.on('before-input-event', (_event, input) => {
+      if (input.type !== 'keyDown' || input.key !== 'Escape') return
+      for (const [id, lease] of this.leases) if (lease.owner === owner) this.agent?.revoke(id)
+    })
     owner.on('will-attach-webview', (event, preferences, params) => {
       const id = typeof params.src === 'string' && params.src.startsWith('about:blank#')
         ? params.src.slice('about:blank#'.length) : ''
@@ -175,11 +180,13 @@ export class DesktopBrowserGuests {
         }
         return { action: 'deny' }
       })
+      const permitted = (url: string): boolean => this.allowedNavigation(url)
+        && (attachedLease === undefined || this.agent?.permitsRedirect(attachedLease, url) !== false)
       guest.on('will-frame-navigate', (event) => {
-        if (event.isMainFrame && !this.allowedNavigation(event.url)) event.preventDefault()
+        if (event.isMainFrame && !permitted(event.url)) event.preventDefault()
       })
       guest.on('will-redirect', (event, url, _inPlace, mainFrame) => {
-        if (mainFrame && !this.allowedNavigation(url)) event.preventDefault()
+        if (mainFrame && !permitted(url)) event.preventDefault()
       })
       guest.on('will-attach-webview', (event) => { event.preventDefault() })
       guest.on('login', (event, _details, _authInfo, callback) => { event.preventDefault(); callback() })

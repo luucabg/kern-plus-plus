@@ -27,7 +27,7 @@ export const guideEn = {
   guideChatExplanation: [
     '### What is included',
     process.env.DSH_CLIENT_TITLE === 'Kern++'
-      ? 'Start a new chat for web research without project tools. Open Browser and choose Share with agent to grant access to one tab. You review each click, fill and screenshot. Press Esc to stop sharing.'
+      ? 'Start a new chat for web research without project tools. Open Browser and choose Share with agent to grant access to one tab. Choose which reading actions to allow. Text entry and screenshots always need your approval. Press Esc to stop sharing.'
       : 'Search and open links without loading project tools. The assistant receives the date, weekday and language with each message.',
     '### When to choose it',
     'Use it for conversation and for answers that need current information from the web. It cannot read or change files in the workspace or run commands; choose Standard mode for that work.',
