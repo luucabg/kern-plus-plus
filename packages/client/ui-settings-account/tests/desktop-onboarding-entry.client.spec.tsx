@@ -39,6 +39,7 @@ const Portal = createDocumentPortal(document)
 afterEach(() => {
   cleanup()
   appRoot.remove()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -182,6 +183,19 @@ it.each([false, true])('covers the workspace until initial onboarding eligibilit
   expect(screen.queryByRole('status')).toBeNull()
   expect(appRoot.inert).toBe(!done)
   if (!done) expect(screen.getByRole('button', { name: zh.onboardingStart })).toBeTruthy()
+})
+
+it('uses an accessible Kern++ mark and reveals a ready workspace immediately', () => {
+  vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+  const view = mount(true, true, true, 'dark')
+  const status = screen.getByRole('status', { name: 'Opening Kern++' })
+  expect(status.querySelector('svg[aria-hidden="true"]')).toBeTruthy()
+  expect(status.textContent).toBe('')
+  expect(appRoot.inert).toBe(true)
+  view.resolve()
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(appRoot.inert).toBe(false)
+  expect(appRoot.style.opacity).toBe('')
 })
 
 it('keeps one document portal from loading to the first step, whose mount effects reach its page', () => {

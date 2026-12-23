@@ -1,4 +1,5 @@
 /** Body-level introduction with shared background interaction ownership. */
+import { KernMark } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { acquireOverlayInert } from './overlay-inert.ts'
 import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
@@ -38,4 +39,13 @@ export function OnboardingSurface({ children, exiting = false }: { children: Rea
       <div className={css.onboardingStage} data-window-drag-controls>{children}</div>
     </div>
   )
+}
+
+/** Keep the same status in both loading paths, without delaying a ready workspace. */
+export function OnboardingLoading({ label }: { label: string }) {
+  return <OnboardingSurface>
+    {process.env.DSH_CLIENT_TITLE === 'Kern++'
+      ? <div className={css.launch} role="status" aria-label="Opening Kern++"><KernMark size={48} /></div>
+      : <div className={css.loading} role="status">{label}</div>}
+  </OnboardingSurface>
 }

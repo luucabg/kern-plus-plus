@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { OnboardingProcess, OnboardingPurpose } from '../onboarding-settings.ts'
 import { hasOnboardingCredit } from './onboarding-balance.ts'
-import { OnboardingSurface } from './OnboardingSurface.tsx'
+import { OnboardingLoading, OnboardingSurface } from './OnboardingSurface.tsx'
 import type { DesktopOnboardingProps } from './onboarding-contract.ts'
 import { OnboardingWelcomeStep } from './OnboardingWelcomeStep.tsx'
 import { OnboardingCreditStep } from './OnboardingCreditStep.tsx'
@@ -123,9 +123,7 @@ export function DesktopOnboarding({
   const laterCredit = useCallback((): void => { click('later'); later() }, [click, later])
   const continueFromPurpose = useCallback((): void => { click('next'); purposeNext() }, [click, purposeNext])
   const finishFromProcess = useCallback((): void => { click('next'); void complete('completed') }, [click, complete])
-  if (state.visible && state.status === 'loading') return <OnboardingSurface>
-    <div className={css.loading} role="status">{t('onboardingLoading')}</div>
-  </OnboardingSurface>
+  if (state.visible && state.status === 'loading') return <OnboardingLoading label={t('onboardingLoading')} />
   if (!state.visible || pageName === undefined) return null
   return <>
     <OnboardingSurface exiting={exiting}>

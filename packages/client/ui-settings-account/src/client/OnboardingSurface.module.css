@@ -43,6 +43,23 @@
   overflow: auto;
 }
 
+.loading,
+.launch {
+  display: grid;
+  place-items: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .launch svg {
+    animation: breathe 1.8s ease-in-out 360ms infinite;
+  }
+}
+
+@keyframes breathe {
+  50% { opacity: 0.65; }
+}
+
 .onboardingOverlay[inert] .dragBand {
   -webkit-app-region: no-drag;
 }

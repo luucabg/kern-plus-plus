@@ -4,7 +4,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { PixelWhale } from './home-whale/PixelWhale.tsx'
-import { KernMark, OfficialBrandMark, OfficialBrandName } from './Brand.tsx'
+import { KernMark } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { OfficialBrandMark, OfficialBrandName } from './Brand.tsx'
 
 /** Required services: the UI slot registry, and `theme`, whose owner publishes the `useTheme` prop the whale reads. */
 export const inject = ['slots', 'theme']

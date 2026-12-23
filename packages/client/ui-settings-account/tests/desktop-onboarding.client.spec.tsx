@@ -73,6 +73,16 @@ it('keeps welcome mandatory and enters credit only through Start', async () => {
   expect(operations.update).toHaveBeenCalledWith({ step: 'credit' })
 })
 
+it('keeps the same Kern++ mark while a visible onboarding step reloads', () => {
+  vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+  try {
+    mount('welcome', 'positive', 'loading')
+    const status = screen.getByRole('status', { name: 'Opening Kern++' })
+    expect(status.querySelector('svg')).toBeTruthy()
+    expect(status.textContent).toBe('')
+  } finally { vi.unstubAllEnvs() }
+})
+
 it('covers the application without showing an unfinished step while durable settings load', () => {
   mount('welcome', 'positive', 'loading')
   expect(screen.getByRole('status').textContent).toBe(zh.onboardingLoading)

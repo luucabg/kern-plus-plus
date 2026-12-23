@@ -21,6 +21,28 @@
   --dsh-boot-brand: #f9fafb;
 }
 
+.kern {
+  color-scheme: light dark;
+  background: light-dark(#fff, #19191d);
+  --kern-accent: light-dark(#6449cc, #b7a4ff);
+  --kern-edge: light-dark(#46359d, #8770db);
+  --kern-fold: light-dark(#a390fa, #e1d9ff);
+}
+
+.launch {
+  display: grid;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .launch svg {
+    animation: breathe 1.8s ease-in-out 360ms infinite;
+  }
+}
+
+@keyframes breathe {
+  50% { opacity: 0.65; }
+}
+
 .card {
   display: flex;
   flex-direction: column;

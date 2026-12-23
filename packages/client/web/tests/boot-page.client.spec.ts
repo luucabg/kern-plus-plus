@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BootPage } from '../src/boot-page.ts'
 
-afterEach(() => { document.body.innerHTML = '' })
+afterEach(() => { document.body.innerHTML = ''; vi.unstubAllEnvs() })
 
 function mount() {
   const el = document.createElement('div')
@@ -11,7 +11,29 @@ function mount() {
 }
 
 describe('BootPage', () => {
-  it('draws the loading skeleton before any plugin state arrives', () => {
+  it('keeps the Kern++ mark centered until the renderer takes over and exposes real plugin failures', () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+    const { el, page } = mount()
+    const mark = el.querySelector('[aria-label="Opening Kern++"]')
+    expect(mark?.querySelector('svg')?.getAttribute('width')).toBe('48')
+    expect(el.textContent).toBe('')
+    page.setTotal(2)
+    page.setState('first', 'active')
+    expect(el.querySelector('[aria-label="Opening Kern++"]')).toBe(mark)
+    expect(mark?.getAttribute('aria-valuenow')).toBe('50')
+    page.setState('second', 'failed')
+    expect(el.textContent).toContain('Failed to load plugins')
+    expect(el.textContent).toContain('second')
+    expect(mark?.isConnected).toBe(false)
+    page.setState('second', 'active')
+    expect(mark?.isConnected).toBe(true)
+    page.fail('The workspace could not start')
+    expect(el.textContent).toContain('The workspace could not start')
+    expect(mark?.isConnected).toBe(false)
+  })
+
+  it('draws the configured wordmark before any plugin state arrives for other builds', () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'HARNESS')
     const { el } = mount()
     expect(el.firstElementChild?.getAttribute('data-dsh-boot')).toBe('')
     expect(el.textContent).toContain('HARNESS')
