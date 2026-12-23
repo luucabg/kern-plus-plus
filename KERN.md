@@ -73,6 +73,29 @@ These are development checks on synthetic data. They establish the behavior of t
 
 Useful offline checks include the [protocol round trips](packages/llm/llm-pi-ai/tests/protocol-roundtrip.spec.ts) and the [desktop browser tests](apps/desktop/tests/agent-browser.spec.ts). The [ChatGPT plan check](packages/llm/llm-pi-ai/tests/chatgpt-plan.live.spec.ts) and [Vultr replay check](packages/llm/llm-pi-ai/tests/vultr-replay.live.spec.ts) require explicit opt-in and network access. Never put credentials or browser profiles in the checkout.
 
+### Paired coding trials · December 2026
+
+Each row is a single live run on an isolated copy of the same starting project for that task. The first pair used **DeepSeek V4.1 Flash 1214** through Vultr Chat Completions. The second used **GPT-6.3 Astra** through ChatGPT. Both used medium reasoning, workspace writes, a 15-minute deadline and no additional permissions. We kept each harness’s own prompts, tools and sandbox. Cache state, transport latency and tool overhead differed.
+
+| Model | Project | Harness | External groups | Submitted tests | Elapsed |
+| --- | --- | --- | ---: | --- | ---: |
+| Flash | Ticket desk | Kern++ | 8/8 | 7 passed | 559 s |
+| Flash | Ticket desk | DSH | 7/8 | 6 passed | 668 s |
+| Flash | Meter import | Kern++ | 8/8 | 13 passed | 900 s, timed out |
+| Flash | Meter import | DSH | 8/8 | 7 passed | 900 s, timed out |
+| Astra | Ticket desk | Kern++ | 8/8 | 6 passed | 203 s |
+| Astra | Ticket desk | Codex | 8/8 | 6 passed | 136 s |
+| Astra | Meter import | Kern++ | 8/8 | Failed | 171 s |
+| Astra | Meter import | Codex | 8/8 | 9 passed | 139 s |
+
+**What counted.** A complete result required the agent to finish on time, all eight independent behavior groups to pass and the submitted project suite to pass. The agents made all project edits. The operator ran the submitted suites and external checks afterward without repairing the code. These results cover two projects and cannot establish a general ranking.
+
+- **Ticket desk.** The Node.js task covered concurrent updates, persistence, failed writes and browser drafts. The operator verified browser behavior in Chrome with a conflict and a failed request. DSH saved the note and recovered the draft. It missed a stricter display requirement in the check, which expected the saved note to stay visible after retry.
+- **Meter import.** The Python task covered multi-file CSV imports, SQLite transactions, time zones, duplicates, rollback, diagnostics and dry runs. A corrected check excludes digits in paths and counts the first nonblank line after a blank header as line two. All submissions were measured with this correction. Kern++ with Astra hit a Windows temporary directory restriction. Its added tests failed independently on a stray quote inside an unquoted field. Kern++ with Flash recovered from a similar permission error and got its tests passing, but left temporary databases and timed out before delivering a final answer. DSH also recovered from the permissions problem and passed its tests but reached the same deadline. A separate probe after the trials found that all four submissions accepted a stray quote in an unquoted CSV field.
+- **Follow-up.** The Windows shell tool now describes compatible test options. On four recorded Python error messages, referencing identical stacks reduced the model-facing text from 122,802 to 80,618 characters. Each message could be reconstructed exactly. This is a measurement of text size. The effect on task completion and token billing remains unmeasured.
+
+We used the [Kern++ agent build](https://github.com/luucabg/kern-plus-plus/commit/c199306369f1f4fca0cd66665acefb1d81b8ff82) and [upstream DSH 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/commit/e018ed8b99eca2bef24dcd5299146e4e9ab002c4) through the SDK agent profile. Codex used the official CLI 0.180.0-alpha.5 with user configuration, web search, additional apps and subagents disabled. Setup failures excluded from scoring included two interrupted Kern++ ticket attempts during instrumentation setup and one read-only Codex import attempt before the Windows sandbox was provisioned. The scored runs kept the original deadlines.
+
 ### Next priorities
 
 1. **Programming.** Validate larger existing repositories with real dependencies, long-running servers, migrations and end-to-end checks. Track which steps still require manual intervention.
