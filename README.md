@@ -1,3 +1,23 @@
+# Kern++
+
+A Windows desktop coding agent built on [DeepSeek Harness 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/tree/e018ed8b99). Switch models in one conversation, keep compatible native reasoning through tool calls and use a persistent Chromium profile across projects.
+
+**[Start Kern++ on Windows](KERN.md)** · [Reasoning checks](KERN.md#what-the-live-checks-show) · [Current limitations](KERN.md#limits-and-priorities)
+
+![Kern++ workspace with the Vultr Flash preset](docs/assets/kern/workspace.png)
+
+<details>
+<summary>Browser and model settings</summary>
+
+![Personal browser profile in the dark workspace](docs/assets/kern/browser.png)
+![Provider-specific evidence in Models and accounts](docs/assets/kern/reasoning.png)
+
+</details>
+
+The screenshots use an isolated profile, a test credential and a public example page. This is a private development build. The original DSH documentation below describes upstream behavior. Its launch commands and release links refer to upstream DSH. Use the [Kern++ launcher](Kern%2B%2B.cmd) for this fork.
+
+---
+
 # DeepSeek Harness
 
 English | [中文](README.zh.md)
