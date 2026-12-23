@@ -92,8 +92,8 @@ export function installCaptionMenu(): { update(): void; dispose(): void } {
   const buttons = [createButton('application', 0), createButton('edit', 1)] as const
   shadow.append(style, bar)
   const mount = (): void => {
-    // AppFrame owns this seat; boot readiness alone precedes the rendered application.
-    if (document.querySelector('[data-shell-overlay]') === null) return
+    // Wait for AppFrame, or let the user exit from recovery if the bundle never loaded.
+    if (document.querySelector('[data-shell-overlay], [data-kern-startup-recovery]') === null) return
     document.body.append(host)
     observer.disconnect()
   }

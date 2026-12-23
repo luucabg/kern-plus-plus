@@ -8,7 +8,7 @@ import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePrese
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
-import { workspaceRecovery } from './workspace-recovery.ts'
+import { installStartupRecovery, workspaceRecovery } from './workspace-recovery.ts'
 import { installWorkspaceCaption } from './preload-caption.ts'
 import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
@@ -99,7 +99,9 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     hasApiKey: () => ipcRenderer.invoke(DESKTOP_IPC.onboardingApiKey) as Promise<boolean>,
     setActive: (active: boolean) => { ipcRenderer.send(DESKTOP_IPC.onboardingActive, active) },
   })
-  ipcRenderer.on(DESKTOP_IPC.revealWorkspace, workspaceRecovery(document, () => { location.reload() }))
+  const reload = (): void => { location.reload() }
+  if (process.env['KERN_DESKTOP'] === '1' && window.top === window) installStartupRecovery(document, reload)
+  ipcRenderer.on(DESKTOP_IPC.revealWorkspace, workspaceRecovery(document, reload))
   ipcRenderer.on(DESKTOP_IPC.enterWorkspace, () => {
     const body = document.body
     const previous = body.getAttribute('tabindex')

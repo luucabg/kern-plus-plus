@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { installCaptionMenu } from '../src/preload-menu.ts'
+import { installStartupRecovery } from '../src/workspace-recovery.ts'
 import { DESKTOP_IPC } from '../src/ipc.ts'
 
 const invoke = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>())
@@ -15,6 +16,27 @@ beforeEach(() => {
   document.body.append(appSeat)
   document.documentElement.lang = 'en'
   invoke.mockResolvedValue(undefined)
+})
+
+it('keeps the Application menu available when the workspace bundle fails to load', async () => {
+  vi.useFakeTimers()
+  try {
+    const root = document.createElement('div')
+    root.id = 'root'
+    document.body.replaceChildren(root)
+    menu = installCaptionMenu()
+    installStartupRecovery(document, vi.fn())
+    vi.advanceTimersByTime(10_000)
+    await Promise.resolve()
+    const host = document.querySelector('[data-windows-menu]')
+    expect(host?.shadowRoot?.querySelector('button')?.textContent).toBe('Application')
+    root.append(document.createElement('main'))
+    await Promise.resolve()
+    expect(document.querySelectorAll('[data-windows-menu]')).toHaveLength(1)
+    expect(document.querySelector('[data-kern-startup-recovery]')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('keeps caption menus absent until the application frame replaces loading', async () => {
