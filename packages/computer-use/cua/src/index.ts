@@ -24,6 +24,9 @@ import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaOperationInpu
 import { ApplicationIcon, AppResult, NativeScreenshotResult, RELATIVE_REPLACEMENT, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunCodeConfig } from './config.ts'
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
+import type { CuaActionMode } from './access-types.ts'
+import { actionRule, approvalTargets, confirmAction, isAccessibilityScroll } from './action-review.ts'
+import { installDesktopInterrupt } from './desktop-interrupt.ts'
 import { CuaCoordinates } from './coordinates.ts'
 import { observeNativeWindows } from './native-observation.ts'
 import { ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -178,6 +181,7 @@ interface CuaExecution extends ToolExecution {
   agent: Agent
   nativeClient: NativeClient
   coordinates: CuaCoordinates
+  capture?: Awaited<ReturnType<typeof screenshotStore>> | undefined
 }
 
 const nativeDiscoveryRows = z.array(z.record(z.string(), z.json()))
@@ -324,6 +328,12 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
   access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
+  const desktop = process.env.KERN_DESKTOP === '1'
+  const preference = desktop ? ctx.get('cuaInputPreference') : undefined
+  const interrupt = desktop ? installDesktopInterrupt(ctx) : undefined
+  const targetHints = new WeakMap<NativeClient, ReturnType<typeof approvalTargets>>()
+  const actionMode = (): CuaActionMode => preference?.actionMode.get() ?? 'review'
+  const actionTimeout = resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs)
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const systemInputControl = systemInput
     ? new SystemInputControl(ctx, config.requireSystemInputApproval, resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs))
@@ -331,7 +341,8 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
   const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
     const inputGuidance = heldInputs ? withHeldInputGuidance(text) : text
-    const instructions = systemInput ? withSystemInputGuidance(inputGuidance) : inputGuidance
+    const native = systemInput ? withSystemInputGuidance(inputGuidance) : inputGuidance
+    const instructions = desktop ? native + '\nUse accessibility reads to identify and verify controls. On Windows, prefer listActions and performAction for supported accessibility scrolling. Wheel scrolling uses system input. The desktop owner chooses which navigation actions are allowed. Wait for one-time input and screenshot approvals. After a denial, do not retry or use another tool to bypass it.' : native
     return `${instructions}\n\nAccessibility tree defaults: maxElements=${config.maxElements}, maxDepth=${config.maxDepth}.\n\nMaximum click holdMs: ${config.maxClickHoldMs} ms.`
   }
   const guidance = formatGuidance(backend.getGuidance('raw', systemInput))
@@ -358,6 +369,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
     let closing: Promise<void> | undefined
     const close = (): Promise<void> => {
       closedOwners.add(agent)
+      interrupt?.finish(agent)
       controller.abort()
       return closing ??= Promise.resolve().then(async () => {
         try {
@@ -377,6 +389,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
   }
   return ctx.effect(function* () {
     if (heldInputs) yield* heldInputs.install()
+    if (preference && interrupt) yield preference.onActionChange(() => { interrupt.stop() })
     yield async () => {
       lifetime.abort()
       await Promise.allSettled(pending.keys())
@@ -408,7 +421,10 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       // No callback can approve an operation or change the helper's pre-dispatch checks.
       const receipt = process.env['KERN_DESKTOP'] === '1' ? Promise.withResolvers<boolean>() : undefined
       const observePrepare: NativePrepareObserver = async ({ pointer }) => {
-        const input = pointer ? { type: 'pointer' as const, ...pointer } : keyboardInput(method, params)
+        const scroll = desktop && isAccessibilityScroll(method, params, backend.capabilities.platform)
+        const input = pointer
+          ? { type: 'pointer' as const, ...pointer, gesture: scroll ? { kind: 'move' as const } : pointer.gesture }
+          : desktop ? undefined : keyboardInput(method, params)
         try {
           await ctx.parallel('cua/operation-prepare', { sessionId, method,
             ...receipt && pointer ? { posted: receipt.promise } : {}, ...windowId !== undefined && { windowId }, ...input && { input } })
@@ -460,7 +476,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           windowId: request.params.windowId })
         : undefined
       if (method === 'screenshot') {
-        const { attachments, target } = await screenshotStore(ctx, execution, config.screenshotTarget)
+        const { attachments, target } = execution.capture ?? await screenshotStore(ctx, execution, config.screenshotTarget)
         const reply = await requestNative()
         const screenshot = NativeScreenshotResult.parse(reply)
         if (screenshot.windowId !== parsedParams.windowId) throw new NativeError('NATIVE_PROTOCOL', 'Native screenshot belongs to another window')
@@ -514,7 +530,12 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         const selected = prepared.running
           ? prepared
           : AppResult.parse(await access.run(client, prepared.appHandle, signal,
-            signal => submit(execution, 'launchApp', { appHandle: prepared.appHandle }, { appHandle: prepared.appHandle }, signal)))
+            signal => submit(execution, 'launchApp', { appHandle: prepared.appHandle }, { appHandle: prepared.appHandle }, signal),
+            desktop ? async signal => {
+              if (actionMode() === 'observe') throw new NativeError('OBSERVE_ONLY', 'Observe only. Ask the user to open the application.')
+              await confirmAction(ctx, agent, access.selectedApplication(client, prepared.appHandle),
+                { method: 'launchApp', params: { appHandle: prepared.appHandle } }, signal, actionTimeout)
+            } : undefined))
         if (selected.appHandle !== prepared.appHandle) throw new NativeError('NATIVE_PROTOCOL', 'Launched application has another handle')
         return selected
       }
@@ -538,6 +559,9 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       if (request.method === 'getState' || request.method === 'listWindows') {
         const observation = observeNativeWindows(request, result, execution.coordinates)
         confirmRead?.(result)
+        if (desktop && backend.capabilities.platform === 'windows' && !Array.isArray(observation)) {
+          targetHints.set(client, approvalTargets(observation))
+        }
         return observation
       }
       return result
@@ -553,9 +577,10 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         execution.signal.throwIfAborted()
         lifetime.signal.throwIfAborted()
         const owner = ownerFor(agent)
+        const turn = interrupt?.begin(agent)
         const inputOwner = await heldInputs?.ready(agent)
         const signal = AbortSignal.any([
-          execution.signal, lifetime.signal, owner.signal, ...inputOwner ? [inputOwner.controller.signal] : [],
+          execution.signal, lifetime.signal, owner.signal, ...turn ? [turn] : [], ...inputOwner ? [inputOwner.controller.signal] : [],
         ])
         signal.throwIfAborted()
         const operation = (async () => {
@@ -583,16 +608,28 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           const followsPress = !!heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
           const route = followsPress
             ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
-          if (route?.prepare) coordinates.parameters(request)
+          const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle as CuaAppHandle : undefined
+          const rule = desktop && targetAppHandle ? actionRule(request, actionMode(), inputOwner?.tracking, backend.capabilities.platform) : 'allow'
+          if (rule === 'deny') throw new NativeError('OBSERVE_ONLY', 'Observe only. This profile permits accessibility reads, not input or screenshots.')
+          if (rule === 'ask' || route?.prepare) coordinates.parameters(request)
+          let capture: CuaExecution['capture']
+          const prepare = rule === 'ask' ? async (lifetime: AbortSignal) => {
+            if (request.method === 'screenshot') {
+              capture = await screenshotStore(ctx, { ...execution, agent, nativeClient, coordinates, signal: lifetime }, config.screenshotTarget)
+            }
+            await route?.prepare?.(lifetime)
+            lifetime.throwIfAborted()
+            await confirmAction(ctx, agent, access.selectedApplication(nativeClient, targetAppHandle!), request, lifetime, actionTimeout,
+              targetHints.get(nativeClient)?.(request))
+          } : route?.prepare
           const dispatch = async (signal: AbortSignal) => {
-            const scoped = { ...execution, agent, signal, nativeClient, coordinates }
+            const scoped = { ...execution, agent, signal, nativeClient, coordinates, capture }
             const result = await callNative(request, scoped, route?.useSystemInput, followsPress)
             signal.throwIfAborted()
             return result
           }
-          const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
           const result = targetAppHandle !== undefined
-            ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
+            ? access.run(nativeClient, targetAppHandle, signal, async (authorized) => {
               if (route?.prepare && backend.capabilities.methods.includes('activate')) {
                 coordinates.parameters(request)
                 try {
@@ -613,7 +650,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
                 authorized.throwIfAborted()
               }
               return dispatch(authorized)
-            }, route?.prepare)
+            }, prepare)
             : dispatch(signal)
           return result.finally(() => {
             if (nativeClient.cleanupSettled) retire(agent, nativeClient)
@@ -641,6 +678,8 @@ declare module '@deepseek-ai/cordis' {
     /** Applied ui-cua preference for the active native provider. */
     cuaInputPreference: {
       blocked: Volatile<boolean>
+      actionMode: Volatile<CuaActionMode>
+      onActionChange: (listener: () => void) => () => void
       entry: Context['fiber']['entry']
       onChange: (listener: () => void) => () => void
     }
@@ -675,6 +714,8 @@ export interface Config {
   enabled: Volatile<boolean>
   /** Hide and reject explicit requests for the system mouse or keyboard. */
   blockSystemInput: Volatile<boolean>
+  /** Desktop policy applied after the user approves an application. */
+  actionMode: Volatile<CuaActionMode>
   /** Stop the window previews that other plugins display for CUA operations. */
   blockPreview: Volatile<boolean>
   /** Switch the border and pointer animations that other plugins display for CUA operations to static reduced motion. */
@@ -684,6 +725,7 @@ export interface Config {
 export const Config = Schema.object({
   enabled: Schema.boolean().default(true).volatile(),
   blockSystemInput: Schema.boolean().default(DEFAULT_BLOCK_SYSTEM_INPUT).volatile(),
+  actionMode: Schema.union([Schema.const('observe'), Schema.const('review'), Schema.const('routine')]).default('routine').volatile(),
   blockPreview: Schema.boolean().default(false).volatile(),
   blockAnimations: Schema.boolean().default(false).volatile(),
 })
@@ -715,6 +757,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   ctx.provide('cuaInputPreference', {
     blocked: config.blockSystemInput, entry: ctx.fiber.entry, onChange: onChange('blockSystemInput'),
+    actionMode: config.actionMode, onActionChange: onChange('actionMode'),
   })
   ctx.provide('cuaPreviewPreference', registerable('blockPreview', 'cua-preview'))
   ctx.provide('cuaAnimationPreference', registerable('blockAnimations', 'cua-animation'))

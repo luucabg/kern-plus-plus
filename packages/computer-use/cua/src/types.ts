@@ -77,7 +77,7 @@ export interface CuaOperationPrepareEvent {
   readonly windowId?: string
   /**
    * Pointer input when the operation names a window and acts at a position inside it; otherwise the key or text of a
-   * keyboard operation. Omitted for every other operation.
+   * keyboard operation. Kern++ omits keyboard and text payloads from visual events. Omitted for every other operation.
    */
   readonly input?: CuaOperationInput
 }

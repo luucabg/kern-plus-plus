@@ -5,7 +5,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { CuaApplicationGrant, CuaSystemPermissionState } from '../access-types.ts'
+import type { CuaActionMode, CuaApplicationGrant, CuaSystemPermissionState } from '../access-types.ts'
 import type { PermissionFace, PermissionView } from './controller.ts'
 import type { CuaPermissionLocaleKey, NS } from './locales.ts'
 import css from './PermissionPanel.module.css'
@@ -20,6 +20,7 @@ export type PermissionSetupProps = PermissionProps & { onDismiss: () => void; on
 export interface CuaPreferences {
   enabled: boolean
   blockSystemInput: boolean
+  actionMode?: CuaActionMode
   blockPreview: boolean
   blockAnimations: boolean
 }
@@ -29,19 +30,20 @@ export type PermissionPanelProps = PermissionProps & InjectFace<{
   hooks: { cuaInputPreference: ConfigForm<CuaPreferences> }
   /** Whether this Client runs in the Desktop application, the only place live previews are cast. */
   desktopApp: boolean
+  setActionMode: (mode: CuaActionMode) => Promise<boolean>
   setSystemInputBlocked: (blocked: boolean) => Promise<boolean>
   setPreviewBlocked: (blocked: boolean) => Promise<boolean>
   setAnimationsBlocked: (blocked: boolean) => Promise<boolean>
 }>
 
 /** One preference write: whether it is pending, and the failure a refused or failed write leaves. */
-function usePreferenceWrite(write: (blocked: boolean) => Promise<boolean>, t: PermissionProps['t']) {
+function usePreferenceWrite<T>(write: (value: T) => Promise<boolean>, t: PermissionProps['t']) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const save = useCallback(async (blocked: boolean) => {
+  const save = useCallback(async (value: T) => {
     setSaving(true)
     setError(null)
-    try { if (!await write(blocked)) setError(t('inputNotSaved')) }
+    try { if (!await write(value)) setError(t('inputNotSaved')) }
     catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     finally { setSaving(false) }
   }, [write, t])
@@ -113,6 +115,38 @@ function SystemInputSetting({ t, useCuaPermissions, useCuaInputPreference, setSy
       {systemInput.error !== null && <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button>}
     </div>}
   </div>
+}
+
+const actionModes = {
+  observe: { label: 'Observe only', detail: 'Read accessibility information in approved apps. Block launches, screenshots and all input.' },
+  review: { label: 'Ask first', detail: 'Read approved apps without prompts. Ask before launching apps, bringing windows forward, sharing screenshots or sending input.' },
+  routine: { label: 'Navigation', detail: 'Read approved windows, move the virtual pointer and scroll via accessibility controls. Review clicks, typing, system input, screenshots and other actions.' },
+} satisfies Record<CuaActionMode, { label: string; detail: string }>
+
+function ActionPermissions({ useCuaInputPreference, setActionMode, t, windows }: PermissionPanelProps & { windows: boolean }) {
+  const form = useCuaInputPreference(state => state)
+  const { saving, error, save } = usePreferenceWrite(setActionMode, t)
+  const selected = form.value?.actionMode ?? 'routine'
+  const name = useId()
+  return <section className={css.panel} aria-label="Action permissions">
+    <h3>Action permissions</h3>
+    <div className={css.card}>
+      <div className={css.actionAccess}>
+        <fieldset aria-label="Computer Use access" aria-describedby={name} disabled={form.status !== 'ready' || !form.writable || saving}>
+          {(Object.keys(actionModes) as CuaActionMode[]).map(mode => (
+            <label key={mode}>
+              <input type="radio" name={name} checked={mode === selected} onChange={() => { void save(mode) }} />
+              {actionModes[mode].label}
+            </label>
+          ))}
+        </fieldset>
+        <p id={name}>{actionModes[selected].detail}</p>
+        <p>Changes stop active Computer Use turns. Use <strong>Stop</strong> in chat{windows
+          && <> or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd> from any window when available</>}.</p>
+        {error && <span className={css.error} role="alert">{t('settingFailed', { message: error })}</span>}
+      </div>
+    </div>
+  </section>
 }
 
 function PreferencesSection(props: PermissionPanelProps) {
@@ -342,6 +376,7 @@ export function PermissionPanel(props: PermissionPanelProps) {
         </div>
       </section>
     </>}
+    {props.desktopApp && process.env.DSH_CLIENT_TITLE === 'Kern++' && <ActionPermissions {...props} windows={windows} />}
     <PreferencesSection {...props} />
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>

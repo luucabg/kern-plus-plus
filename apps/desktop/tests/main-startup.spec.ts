@@ -359,6 +359,7 @@ vi.mock('electron', () => ({
   } },
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: harness.protocolHandle },
   powerMonitor: harness.powerMonitor,
+  globalShortcut: { register: vi.fn(), unregister: vi.fn() },
   Tray: harness.FakeTray,
   nativeImage: { createFromPath: (path: string) => ({ path, resize: (size: Electron.Size) => ({ path, ...size }) }) },
 }))

@@ -51,3 +51,6 @@ export interface CuaApplicationState {
   blockedApps: readonly CuaApplicationGrant[]
   persistentAvailable: boolean
 }
+
+/** Additional desktop action policy within an approved application. */
+export type CuaActionMode = 'observe' | 'review' | 'routine'

@@ -21,6 +21,7 @@ import { appIconResource } from './app-icon-resource.ts'
 import { PermissionController } from './controller.ts'
 import { ComputerUseControl, ComputerUsePreview, ComputerUseSettings } from './ComputerUseSettings.tsx'
 import { readNativePlatforms } from './native-provider.ts'
+import type { CuaActionMode } from '../access-types.ts'
 import { PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { sessionAppsResource } from './session-apps-resource.ts'
 import { COMPUTER_USE_ACTIVITY_ID, observeSessionAppsActivity } from './app-activity.ts'
@@ -86,6 +87,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       ...face,
       hooks: { ...face.hooks, cuaInputPreference: inputForm },
       desktopApp: ctx.shortcuts.runtime === 'desktop',
+      setActionMode: (mode: CuaActionMode) => inputForm.set('actionMode', mode),
       setSystemInputBlocked: async (blocked: boolean) => {
         const saved = await inputForm.set('blockSystemInput', blocked)
         face.refresh()

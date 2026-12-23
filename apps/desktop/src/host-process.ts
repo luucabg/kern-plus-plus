@@ -13,6 +13,7 @@ import { invalidCredentialsDocument, parseCredentialsDocumentFailure } from '@de
 export interface DesktopHostChild {
   readonly pid?: number | undefined
   readonly connected: boolean
+  once?(event: 'disconnect', listener: () => void): unknown
   send(message: Serializable, callback?: (error: Error | null) => void): boolean
   kill(signal?: NodeJS.Signals): boolean
 }

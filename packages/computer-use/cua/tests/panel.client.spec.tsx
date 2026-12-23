@@ -36,6 +36,7 @@ function fixture() {
     base: {}, user: {}, revision: 0 })
   const props = { useCuaPermissions: bindSnapshotSelector(state), useCuaInputPreference: bindSnapshotSelector(input), t: makeTranslate(en),
     desktopApp: true,
+    setActionMode: vi.fn(async () => true),
     setSystemInputBlocked: vi.fn(async (_blocked: boolean) => true),
     setPreviewBlocked: vi.fn(async (_blocked: boolean) => true),
     setAnimationsBlocked: vi.fn(async (_blocked: boolean) => true),

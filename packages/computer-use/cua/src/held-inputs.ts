@@ -34,6 +34,9 @@ class InputOwner {
   constructor(private readonly failed: (error: unknown) => void,
     private readonly released: (inputs: z.infer<typeof heldInputs>) => void) {}
 
+  /** A held key or button can turn otherwise routine movement into a drag or shortcut. */
+  get tracking(): boolean { return this.client !== undefined }
+
   track(client: NativeClient, inTurn: boolean): void {
     this.controller.signal.throwIfAborted()
     this.notifySessionOnRelease ||= inTurn

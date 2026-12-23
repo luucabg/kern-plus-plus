@@ -375,14 +375,19 @@ export class ApplicationAccess {
         const options = [{ label: 'Allow for this session' }, { label: 'Deny' }]
         const offerRemember = allowSavedGrants && this.options.store.persistent
         if (offerRemember) options.push({ label: 'Always allow' }, { label: 'Always deny' })
-        const display = offerRemember ? applicationAccessDisplay : sessionApplicationAccessDisplay
+        const wording = offerRemember ? applicationAccessDisplay : sessionApplicationAccessDisplay
+        const display = process.env.KERN_DESKTOP === '1' ? {
+          ...wording,
+          question: { en: 'Allow Computer Use in this app?' },
+          detail: { en: 'The model can read window text. Your action permissions still apply, including separate approval for input and screenshots.' },
+        } : wording
         let result: AskUserQuestionAnswer
         const timeoutMs = attended ? undefined : this.options.approvalTimeoutMs
         try {
           result = await questions.ask({ agent, signal,
             ...(timeoutMs === undefined ? {} : { timeoutMs }),
             questions: [{ id: 'cua-app-access',
-              question: `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
+              question: process.env.KERN_DESKTOP === '1' ? display.question.en : `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
               detail: display.detail.en,
               options, intent: {
                 kind: 'approval', approve: 'Allow for this session', reject: 'Deny',

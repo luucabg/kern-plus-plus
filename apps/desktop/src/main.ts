@@ -16,6 +16,7 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   powerMonitor,
@@ -68,6 +69,7 @@ import { readDesktopSettings } from './settings.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
+import { ComputerUseStop } from './computer-use-stop.ts'
 import { BrowserAgent } from './browser-agent.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
@@ -540,6 +542,8 @@ async function main(): Promise<void> {
   let hostUrl: string | undefined
   let hostCookie: string | undefined
   const browserAgent = new BrowserAgent()
+  const stop = kernDesktop && process.platform === 'win32' ? new ComputerUseStop(globalShortcut) : undefined
+  if (stop) app.once('will-quit', () => { stop.dispose() })
   const browserGuests = new DesktopBrowserGuests(() => hostUrl, browserAgent)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
@@ -596,7 +600,7 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [textures.channel, browserAgent.channel],
+      channels: [textures.channel, browserAgent.channel, ...stop ? [stop] : []],
       onFailure(error) {
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
         onFailure(error)

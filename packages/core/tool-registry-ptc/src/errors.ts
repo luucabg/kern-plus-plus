@@ -45,7 +45,12 @@ export class CodeRunFailedError extends HarnessError {
   override readonly code: CodeRunErrorCode
 
   constructor(message: string, code: CodeRunErrorCode = 'CODE_RUN_FAILED', options?: ErrorOptions) {
-    super(message, code, options)
+    // Preserve useful frame names and line numbers without sending the desktop installation or user path.
+    const diagnostic = process.env.KERN_DESKTOP === '1' ? message.replace(
+      /^([ \t]+at (?:async )?(?:[^\n(]*\()?)(?:file:\/\/\/|[a-z]:[\\/]|\/)[^\n]*[\\/]([^\\/\n()]+:\d+:\d+\)?)$/gimu,
+      '$1$2',
+    ) : message
+    super(diagnostic, code, options)
     this.name = 'CodeRunFailedError'
     this.code = code
   }
