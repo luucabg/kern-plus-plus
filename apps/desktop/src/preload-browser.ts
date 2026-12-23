@@ -5,6 +5,12 @@ import { DESKTOP_IPC } from './ipc.ts'
 
 /** @returns browser operations that expose neither IPC nor Electron objects. */
 export function createDesktopBrowserBridge(): DesktopBrowserBridge {
+  ipcRenderer.on(DESKTOP_IPC.browserFocusAddress, (_event, lease: unknown) => {
+    const element = document.activeElement
+    if (typeof lease !== 'string' || !lease || !element?.matches('webview[data-sidebar-browser-frame]')
+      || !element.isConnected || element.getAttribute('name') !== lease) return
+    element.dispatchEvent(new CustomEvent('kern-browser-focus-address', { bubbles: true }))
+  })
   const states = new Map<DesktopBrowserLeaseId, Set<(state: DesktopBrowserAgentState) => void>>()
   ipcRenderer.on(DESKTOP_IPC.browserAgentState, (_event, event: { lease: DesktopBrowserLeaseId; state: DesktopBrowserAgentState }) => {
     for (const receive of states.get(event.lease) ?? []) receive(event.state)

@@ -5,6 +5,7 @@ import {
   Button,
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
+  IconGlobeOutlineRegular,
   IconLinkOutlineRegular,
   IconRefreshOutlineRegular, Tooltip,
   IconRightUpOutlineRegular,
@@ -21,6 +22,12 @@ import type { DesktopBrowserControl } from '../../types.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
+
+const profiles = {
+  personal: 'Sites can keep you signed in across projects and restarts.',
+  workspace: 'Site data stays in this project, separate from your personal profile.',
+  temporary: 'Site data stays in memory for this tab. The page won’t be restored.',
+} as const
 
 function SandboxPolicyIcon({ sandboxed }: { readonly sandboxed: boolean }): ReactNode {
   return (
@@ -54,6 +61,10 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const initial = useRef(saved)
   const initialUrl = useRef(tab.navigation.params?.url)
   const viewportId = useId()
+  const root = useRef<HTMLDivElement>(null)
+  const address = useRef<HTMLInputElement>(null)
+  const isKern = process.env.DSH_CLIENT_TITLE === 'Kern++'
+  const isMac = document.documentElement.dataset.platform === 'darwin'
   const [mountEpoch, setMountEpoch] = useState(0)
   const state = useBrowserState(tab.id)
   const frame = state?.frame ?? EMPTY_FRAME
@@ -70,6 +81,22 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
     setMountEpoch(value => value + 1)
     return hide
   }, [mount, tab.id, tab.signal, tab.actions, viewportId, props.actions])
+
+  const focusAddress = useCallback((): void => {
+    if (!tab.visible || !address.current) return
+    address.current.focus({ preventScroll: true })
+    address.current.select()
+  }, [tab.visible])
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!isKern || !element || !tab.visible) return
+    element.addEventListener('kern-browser-focus-address', focusAddress)
+    return () => { element.removeEventListener('kern-browser-focus-address', focusAddress) }
+  }, [isKern, tab.visible, focusAddress])
+  const blank = target === undefined && !initialUrl.current
+  useEffect(() => {
+    if (isKern && tab.visible && blank && mountEpoch > 0) focusAddress()
+  }, [isKern, tab.visible, mountEpoch, blank, frame.profile, focusAddress])
 
   const unknown = frame.address === 'unknown'
   const externalUrl = unknown ? undefined : target?.url
@@ -95,7 +122,12 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const restoreTab = useCallback((): void => { restore(tab.id) }, [restore, tab.id])
 
   return (
-    <div className={css.root}>
+    <div ref={root} className={css.root} onKeyDown={(event) => {
+      if (!isKern || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.shiftKey
+        || event.code !== 'KeyL' || (isMac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      focusAddress()
+    }}>
       <form className={css.toolbar} onSubmit={submit}>
         <button type="button" className={css.tool} aria-label={t('back')} title={t('back')} disabled={!frame.canGoBack} onClick={() => { goBack(tab.id) }}><IconChevronLeftOutlineRegular /></button>
         <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={!frame.canGoForward} onClick={() => { goForward(tab.id) }}><IconChevronRightOutlineRegular /></button>
@@ -104,6 +136,9 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         </Tooltip>
         <div className={css.addressBox}>
           <input
+            ref={address}
+            autoComplete="off"
+            aria-keyshortcuts={isKern ? isMac ? 'Meta+L' : 'Control+L' : undefined}
             className={[css.address, unknown ? css.addressUnknown : ''].join(' ')}
             value={draft}
             aria-label={t('address.placeholder')}
@@ -150,7 +185,16 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           </Button>
         </section>}
         {restoreTarget === undefined && (target === undefined || frame.loading) && error === undefined && <div className={css.placeholder}>
-          <div className={css.start}>{t(target === undefined ? 'start' : 'loading')}</div>
+          {isKern && frame.profile && target === undefined
+            ? <div className={css.welcome}>
+                <span className={css.globe}><IconGlobeOutlineRegular size={30} /></span>
+                <h2>{t(`profile.${frame.profile}`)} browser</h2>
+                <p>{profiles[frame.profile]} Only tabs you share are available to the agent.</p>
+                <button type="button" onClick={focusAddress}>
+                  <span>{t('address.placeholder')}</span><kbd>{isMac ? '⌘ L' : 'Ctrl L'}</kbd>
+                </button>
+              </div>
+            : <div className={css.start}>{t(target === undefined ? 'start' : 'loading')}</div>}
         </div>}
       </div>
       {unknown && <p className={css.limit}>{t('address.unknown')}</p>}

@@ -87,6 +87,21 @@ afterEach(async () => {
 })
 
 describe('BrowserBody', () => {
+  it('selects the address for a new tab and refocuses only the active browser from a page', async () => {
+    vi.stubEnv('DSH_CLIENT_TITLE', 'Kern++')
+    try {
+      const { view } = mountBrowser()
+      const input = view.getByRole('textbox') as HTMLInputElement
+      await waitFor(() => { expect(document.activeElement === input).toBe(true) })
+      fireEvent.change(input, { target: { value: 'sample query' } })
+      input.blur()
+      const frame = view.container.querySelector('[aria-busy]')!
+      frame.dispatchEvent(new CustomEvent('kern-browser-focus-address', { bubbles: true }))
+      expect(document.activeElement === input).toBe(true)
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length])
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('displays the effective browser refresh accelerator', () => {
     const mounted = mountBrowser(undefined, { refreshShortcut: { id: 'page.refresh' as never,
       label: 'Refresh', aliases: [], binding: null, keys: ['Ctrl', 'R'], aria: 'Control+R',

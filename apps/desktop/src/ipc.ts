@@ -28,6 +28,7 @@ export const DESKTOP_IPC = {
   browserControl: 'kern:browser-control',
   browserAgentState: 'kern:browser-agent-state',
   browserRelease: 'dsh-desktop:browser-release',
+  browserFocusAddress: 'kern-desktop:browser-focus-address',
   browserOpenRequested: 'dsh-desktop:browser-open-requested',
   directoryPick: 'dsh-desktop:directory-pick',
   fileDragPrepare: 'dsh-desktop:file-drag-prepare',

@@ -711,6 +711,37 @@ it.each(['macos', 'windows'] as const)('requires fresh %s chord presses when Ele
   }
 })
 
+it('only forwards the address shortcut for a focused guest and its current lease', async () => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const f = await fixture('windows')
+  const guests = new DesktopBrowserGuests(() => undefined) as GuestsFixture
+  guests.bind(f.window, () => () => {})
+  const reservation = guests.acquire(f.contents, 'session:focus')
+  const { frame, guest } = browserGuest(reservation)
+  f.contents.emit('will-attach-webview', { preventDefault: vi.fn() }, {}, { src: frame.url, partition: reservation.partition })
+  f.contents.emit('did-attach-webview', {}, guest)
+  guest.emit('dom-ready')
+  const event = { preventDefault: vi.fn() }
+  const input = { type: 'keyDown', key: 'l', code: 'KeyL', meta: process.platform === 'darwin', control: process.platform !== 'darwin' }
+  f.contents.send.mockClear()
+  for (const change of [{ isComposing: true }, { alt: true }, { shift: true }, { type: 'keyUp' }]) {
+    guest.emit('before-input-event', event, { ...input, ...change })
+  }
+  guest.isFocused.mockReturnValue(false)
+  guest.emit('before-input-event', event, input)
+  expect(event.preventDefault).not.toHaveBeenCalled()
+  guest.isFocused.mockReturnValue(true)
+  guest.emit('before-input-event', event, input)
+  expect(event.preventDefault).toHaveBeenCalledOnce()
+  expect(f.contents.send).toHaveBeenCalledExactlyOnceWith(DESKTOP_IPC.browserFocusAddress, reservation.lease)
+  const release = guests.release(f.contents, reservation.lease)
+  guest.emit('before-input-event', event, input)
+  expect(f.contents.send).toHaveBeenCalledOnce()
+  guest.emit('destroyed')
+  await release
+})
+
 it.each(['macos', 'windows', 'linux'] as const)('routes approved %s browser guest input to its owner and stops delivery before guest destruction', async (platform) => {
   const f = await fixture(platform)
   const snapshot = await f.call<ShortcutConfigSnapshot>(DESKTOP_IPC.shortcutsGet,

@@ -144,17 +144,24 @@ export class DesktopBrowserGuests {
           if (mainFrame) this.agent?.navigate(id, url)
         }
         const loaded = (_event: unknown, url: string): void => { this.agent?.navigate(id, url) }
-        const escape = (_event: unknown, input: Electron.Input): void => {
-          if (input.type === 'keyDown' && input.key === 'Escape') this.agent?.revoke(id)
+        const browserKey = (event: Electron.Event, input: Electron.Input): void => {
+          if (input.type !== 'keyDown') return
+          if (input.key === 'Escape') this.agent?.revoke(id)
+          // Reserve the location shortcut only in the browser. The terminal owns Ctrl+L elsewhere.
+          if (input.code !== 'KeyL' || process.env.KERN_DESKTOP !== '1' || event.defaultPrevented
+            || input.isComposing || input.alt || input.shift || !guest.isFocused() || owner.isDestroyed()) return
+          if (process.platform === 'darwin' ? !input.meta || input.control : !input.control || input.meta) return
+          event.preventDefault()
+          if (!input.isAutoRepeat) owner.send(DESKTOP_IPC.browserFocusAddress, id)
         }
         guest.on('did-start-navigation', navigation)
         guest.on('did-navigate', loaded)
-        guest.on('before-input-event', escape)
+        guest.on('before-input-event', browserKey)
         lease.releaseInput = () => {
           delete lease.releaseInput
           guest.off('did-start-navigation', navigation)
           guest.off('did-navigate', loaded)
-          guest.off('before-input-event', escape)
+          guest.off('before-input-event', browserKey)
           detach()
         }
         guest.once('destroyed', () => { this.agent?.revoke(id); lease.releaseInput?.(); this.leases.delete(id) })

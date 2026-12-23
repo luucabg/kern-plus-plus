@@ -212,6 +212,61 @@
   -webkit-app-region: no-drag;
 }
 
+.welcome {
+  margin: auto;
+  padding: clamp(14px, 5%, 32px);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  max-width: 316px;
+  color: var(--kern-foreground);
+}
+.globe {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  background: var(--kern-soft);
+  color: var(--kern-accent);
+  border-radius: 20px;
+}
+.welcome h2 {
+  margin: 18px 0 6px;
+  font-size: 19px;
+  font-weight: 580;
+  letter-spacing: -.03em;
+}
+.welcome p {
+  margin: 0;
+  color: var(--kern-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.welcome button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  background: var(--kern-panel);
+  border: 1px solid var(--kern-line);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.welcome button:hover { background: var(--kern-hover); }
+.welcome kbd { font: inherit; color: var(--kern-muted); }
+.placeholder:has(.welcome) { overflow: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .welcome { animation: welcomeIn .22s var(--kern-ease) backwards; }
+  .welcome button { transition: background .16s; }
+  @keyframes welcomeIn { from { opacity: 0; transform: translateY(4px); } }
+}
+
 .start {
   display: flex;
   flex: 1 1 auto;
