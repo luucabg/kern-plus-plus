@@ -1,96 +1,43 @@
-# DeepSeek Harness
+# Kern++
 
 [English](README.md) | 中文
 
-DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
+Kern++ 是一款适用于 Windows 的桌面编程智能体，提供终端、内置 Chromium 浏览器和多个模型提供商。你可以在仓库中工作，在同一段对话里切换模型，并对照代码查看运行结果。
 
-它构建于**一切皆插件**的架构之上，由 [Cordis](https://github.com/cordiverse/cordis) 驱动，其设计参见论文 [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512)。
+**[在 Windows 上启动](KERN.md#start-on-windows)** · [模型与账户](KERN.md#models-and-accounts) · [隐私与权限](KERN.md#privacy-and-permissions) · [从源码构建](KERN.md#build-from-source)
 
-文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+![Kern++ 在共享标签页中运行应用并核对库存修复结果](docs/assets/kern/browser.png)
 
-## 开发者预览
+本次演示中，DeepSeek 复现了三项检查失败，修改了一个源文件，通过全部五项检查，并确认页面上的数值从 16 变为 10。操作人员准备了本地演示环境，共享标签页并批准点击。重启后，GPT 审查了同一个项目并解释了结果。截图使用独立的开发配置和合成数据。
 
-DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
+## 使用 Kern++
 
-运行本项目前，请阅读[安全说明](SAFETY.zh.md)。
+- **编写和验证代码。** 打开工作区、检查文件、运行测试并审查修改。Standard 模式提供编程工具、规划和子智能体。Chat 模式不向模型提供项目工具。
+- **选择模型。** 通过官方浏览器流程连接符合条件的 ChatGPT 方案，或配置提供商的 API。推理选项会随所选模型的能力而变化。
+- **继续长任务。** [自适应压缩](KERN.md#keeping-context-across-long-tasks)汇总较早的历史，同时保留当前的推理和待完成的工具调用。可以在空闲对话中使用 `/compact`，或在 General 设置中切换到 Standard。
+- **共享标签页。** 向当前对话共享一个可见页面。选择 Observe only、Ask first 或 Read links。批准输入前，先核对高亮的控件。按 Esc 停止共享。
+- **操作 Windows 应用。** 选择应用并确定允许的导航范围。读取控件，查看实时画面，逐项审批敏感操作。快捷键可用时，在其他窗口按 **Ctrl+Alt+K** 即可停止 Computer Use。
 
-<a id="run"></a>
+<details>
+<summary>在同一段对话中使用第二个提供商复查</summary>
 
-## 运行
+![第二个提供商对照共享页面检查计算结果](docs/assets/kern/review.png)
 
-### 通过 `npm` 运行
+</details>
 
-安装 `Node.js`，然后运行：
+<details>
+<summary>工作区、推理与账户设置</summary>
 
-```sh
-npx @deepseek-ai/dsh web
-```
+![Kern++ 工作区及文件、终端和浏览器快捷入口](docs/assets/kern/workspace.png)
 
-该命令默认会在 `http://127.0.0.1:3080` 启动 Web UI，本机启动时还会用默认浏览器打开页面。通过 SSH 启动时只打印宿主机 URL，因为本地转发地址由 SSH 客户端或编辑器持有。传入 `--no-open` 可仅运行服务器而不打开浏览器。详见 [Web UI 指南](docs/user/guide/index.zh.md)。
+![输入框提供所选模型支持的推理级别](docs/assets/kern/reasoning.png)
 
-<a id="run-from-source"></a>
+![连接账户前的模型与账户界面](docs/assets/kern/accounts.png)
 
-### 从源码运行
+</details>
 
-如需从仓库源码运行：
+## 项目状态
 
-```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
-pnpm install
-pnpm run build
-pnpm dsh web
-```
+Windows x64 开发预览版。此仓库提供源代码。目前没有已签名的 Kern++ 安装程序。请先使用测试项目，查看[已验证的内容和待解决的问题](KERN.md#verification)。
 
-`pnpm run build` 会准备仓库产物。`pnpm dsh web` 会直接使用这些已构建产物，不会重新构建。
-
-## 社区与支持
-
-- 通过 [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions) 提交反馈或 bug 报告。
-- 为你的插件仓库添加 [`dsh-plugin`](https://github.com/topics/dsh-plugin) 话题，便于被发现。
-- 欢迎加入 DeepSeek Harness 企微群！扫描下方二维码填写入群问卷，小助手会定期发送入群邀请。
-
-<table>
-  <thead>
-    <tr>
-      <th align="center">入群问卷</th>
-      <th align="center">微信公众号</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center"><a href="https://trtgsjkv6r.feishu.cn/share/base/form/shrcnIt5twSVdLGD52KJBckGCgg"><img src="https://cdn.deepseek.com/harness/readme/community-wecom-survey.png" alt="DeepSeek Harness 入群问卷二维码" width="180" height="180"></a></td>
-      <td align="center"><img src="https://cdn.deepseek.com/harness/readme/community-wechat-official-account.png" alt="DeepSeek Harness 团队微信公众号二维码" width="180" height="180"></td>
-    </tr>
-  </tbody>
-</table>
-
-## 参与贡献
-
-参见 [CONTRIBUTING.md](CONTRIBUTING.zh.md)。
-
-## 开发
-
-请先阅读[开发指南](docs/development.zh.md)与[架构文档](docs/architecture.zh.md)。
-
-`pnpm run dev:web` 会在一个终端里完成构建、启动，并在源码修改时重建 client bundle；`make help` 列出 Web 与 Desktop 对应的 Make target。完整表格见开发指南的「应用命令」一节。
-
-面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
-
-## 引用
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
-
-## 许可证
-
-[MIT](LICENSE)
-
-第三方依赖及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Kern++ 基于 [DeepSeek Harness 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-alpha.1)，采用 [MIT 许可证](LICENSE)。DSH 文档、贡献者和引用信息见[上游项目原始说明](UPSTREAM.md)。上游的安装命令和发布版本适用于 DeepSeek Harness。
