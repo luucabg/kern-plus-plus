@@ -1,97 +1,38 @@
 # Kern++
 
-A Windows desktop coding agent built on [DeepSeek Harness 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/tree/e018ed8b99). Switch models in one conversation, keep compatible native reasoning through tool calls and use a persistent Chromium profile across projects.
+A Windows desktop coding agent with a terminal, an integrated Chromium browser and a choice of model providers. Work in a repository, switch models in the same conversation and review the result beside the code.
 
-**[Start Kern++ on Windows](KERN.md)** · [Reasoning checks](KERN.md#what-the-live-checks-show) · [Current limitations](KERN.md#limits-and-priorities)
+**[Start on Windows](KERN.md#start-on-windows)** · [Models and accounts](KERN.md#models-and-accounts) · [Privacy and permissions](KERN.md#privacy-and-permissions) · [Build from source](KERN.md#build-from-source)
 
-![Kern++ workspace with the Vultr Flash preset](docs/assets/kern/workspace.png)
+![Kern++ checking an inventory fix with the running application open in a shared browser tab](docs/assets/kern/browser.png)
+
+In this run, DeepSeek reproduced three failing checks, changed one source file, passed all five checks and confirmed the count changed from 16 to 10 on the live page. A human prepared the local demo, shared the tab and approved the click. After a restart, GPT reviewed the same project and explained the result. The screenshots use an isolated development profile and synthetic data.
+
+## Working in Kern++
+
+- **Code and verify.** Open a workspace, inspect files, run tests and review edits. Standard mode offers coding tools, planning and subagents. Chat mode keeps the project tools out of the conversation.
+- **Choose a model.** Connect an eligible ChatGPT plan through the official browser flow or configure a provider API. The reasoning control follows the selected model's capabilities.
+- **Share a tab.** Browse manually or share the visible page with one conversation. Inspect the target before allowing a click, fill or screenshot. Stop sharing directly from the browser.
+- **Work with Windows apps.** The native Computer Use integration supports accessibility controls, screenshots and a live window view on supported configurations. Access depends on the selected app and permissions.
 
 <details>
-<summary>Browser and model settings</summary>
+<summary>Review in the same conversation with a second provider</summary>
 
-![Personal browser profile in the dark workspace](docs/assets/kern/browser.png)
-![Provider-specific evidence in Models and accounts](docs/assets/kern/reasoning.png)
+![A second provider checking the calculation against the shared page](docs/assets/kern/review.png)
 
 </details>
 
-The screenshots use an isolated profile, a test credential and a public example page. This is a private development build. The original DSH documentation below describes upstream behavior. Its launch commands and release links refer to upstream DSH. Use the [Kern++ launcher](Kern%2B%2B.cmd) for this fork.
+<details>
+<summary>Workspace, reasoning and account setup</summary>
 
----
+![Kern++ workspace with shortcuts for Files, Terminal and Browser](docs/assets/kern/workspace.png)
+![Model-specific reasoning levels in the composer](docs/assets/kern/reasoning.png)
+![Models and accounts before any account is connected](docs/assets/kern/accounts.png)
 
-# DeepSeek Harness
+</details>
 
-English | [中文](README.zh.md)
+## Project status
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+Windows x64 development preview. This repository distributes source code. There is no signed Kern++ installer. Start with a test project and review [what was verified and what remains open](KERN.md#verification).
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
-
-Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
-
-## Developer preview
-
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
-
-Review the [safety notice](SAFETY.md) before running the project.
-
-## Run
-
-### Run from `npm`
-
-Install `Node.js`, then run:
-
-```sh
-npx @deepseek-ai/dsh web
-```
-
-The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
-
-### Run from source
-
-To run from a repository checkout:
-
-```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
-pnpm install
-pnpm run build
-pnpm dsh web
-```
-
-`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
-
-## Community and support
-
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Development
-
-Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
-
-`pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
-
-For agents, follow [AGENTS.md](AGENTS.md).
-
-## Citation
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
-
-## License
-
-[MIT](LICENSE)
-
-Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Kern++ builds on [DeepSeek Harness 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/tree/e018ed8b99) under the [MIT license](LICENSE). See the [original upstream README](UPSTREAM.md) for DSH documentation, contributors and citation information. Upstream installation commands and releases refer to DeepSeek Harness.
