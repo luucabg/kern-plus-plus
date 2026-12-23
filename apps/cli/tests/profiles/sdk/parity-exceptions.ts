@@ -13,6 +13,8 @@ const sdkTransport = 'The SDK serves JSON-RPC over stdio instead of a Web server
 
 /** Every accepted difference; an entry that no longer matches an observed difference fails the comparison. */
 export const parityExceptions: readonly ParityException[] = [
+  { kind: 'config', key: 'persona:/config/prefix',
+    reason: 'Kern desktop selects a coding prompt at launch. The raw preset holds an expression. Outside Kern it resolves to the SDK prefix, checked by the web bundle tests.' },
   { kind: 'tool', key: 'list_subagent_models', side: 'desktop', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/provider', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/model', reason: modelSelection },

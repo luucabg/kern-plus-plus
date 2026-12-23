@@ -25,3 +25,16 @@ it.each([true, false])('keeps chat independent of project tools and paths (Kern 
     expect(prompt).not.toContain('DeepSeek')
   } else expect(prompt).toContain('DeepSeek')
 })
+
+it.each(['standard', 'ptc'])('scopes the %s coding guidance to Kern desktop', async (id) => {
+  const patch = parseEntryYaml(await readFile(new URL(`../presets/${id}.patch.yml`, import.meta.url), 'utf8')) as { insert: Row[] }[]
+  const preset = patch[0]!.insert.find(row => row.id === `preset-${id}`)!
+  const prefix = (preset.config['plugins'] as Row[]).find(row => row.id === 'persona')!.config['prefix']
+  const sdk = parseEntryYaml(await readFile(new URL('../../sdk-app/cordis.patch.yml', import.meta.url), 'utf8')) as Row[]
+  const sdkPrefix = sdk.find(row => row.id === 'system-prompt')!.config['personaPrefix']
+  expect(interpolate({ process: { env: {} } }, prefix)).toBe(sdkPrefix)
+  const desktop = interpolate({ process: { env: { KERN_DESKTOP: '1' } } }, prefix)
+  expect(desktop).toContain('{{model}}')
+  expect(desktop).toContain('reproduce the failure before changing code')
+  expect(desktop).toContain('observed evidence')
+})

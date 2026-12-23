@@ -42,6 +42,11 @@ export function apply(ctx: Context, config?: Config): void {
   const required = config?.required !== false
   const text = (agent: Agent): string => {
     let directory = ctx.workingDirectory.get(agent.session)
+    // Keep host validation and change recovery on the actual directory. Desktop
+    // file tools resolve relative paths against it, even after a project move.
+    if (process.env['KERN_DESKTOP'] === '1' && ctx.workingDirectory.host(agent.session) === undefined) {
+      return 'Current working directory: "." (local project root). Use relative paths for project files.'
+    }
     // While the model cannot switch hosts, a selected execution host is the Agent's only machine.
     if (ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) === false) directory = ctx.workingDirectory.host(agent.session)?.cwd ?? directory
     return `Current working directory: ${JSON.stringify(directory)}.`

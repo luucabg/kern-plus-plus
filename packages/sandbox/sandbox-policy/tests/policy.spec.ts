@@ -7,7 +7,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
@@ -319,6 +319,18 @@ describe('sandbox:policy request context', () => {
     } as const
 
     expect(await policyContext(ctx, await session(fixtureCtx, `sess-${mode}`, '/projects/../projects/current'))).toBe(expected[mode])
+  })
+
+  it('describes the local workspace relatively without changing the boundary on Kern desktop', async ({ onTestFinished }) => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const ctx = await promptMounted({ mode: 'workspace-write' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const current = await session(fixtureCtx, 'private-workspace', '/projects/private/root')
+    const prompt = await policyContext(ctx, current)
+    expect(prompt).toContain('session workspace: "."')
+    expect(prompt).not.toContain('/projects/private')
+    expect(ctx.sandboxPolicy.resolve({ session: current }).workspaceRoot).toBe('/projects/private/root')
   })
 
   it('renders explicit extra writable directories under workspace-write', async () => {

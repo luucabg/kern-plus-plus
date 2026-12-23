@@ -105,7 +105,7 @@ it('applies a preset edit to Sessions created afterwards and keeps a running Ses
     expect((await harness.session(`created-${String(++created)}`).run('first')).finalResponse).toBe('done')
     return advertised().includes('web_fetch')
   }, { timeout: 30_000, interval: 250 }).toBe(false)
-  expect(advertised()).toContain('bash')
+  expect(advertised()).toContain(process.platform === 'win32' ? 'pwsh' : 'bash')
   expect((await running.run('second')).finalResponse).toBe('done')
   expect(advertised()).toContain('web_fetch')
 })

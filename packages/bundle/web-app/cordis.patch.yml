@@ -232,6 +232,9 @@
     # also drops the two value lines.
     - id: harness-dev-context
       name: '@deepseek-ai/dsh-harness-dev-context'
+      # The desktop project agent has no reason to share its own install
+      # directory or internal GUI address with an inference provider.
+      disabled: !!js "process.env.KERN_DESKTOP === '1'"
 
     # The plugin-events stream, always mounted: it delivers graph changes,
     # synced configuration, and rebuilt bundles (the last only while a rebuild

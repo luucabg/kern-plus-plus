@@ -41,6 +41,16 @@ async function fixture(includeRuntimeContext = false) {
 }
 
 describe('working-directory runtime context', () => {
+  it('keeps the validated local root private in Kern desktop context', async ({ onTestFinished }) => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    await using f = await fixture()
+    const snapshot = renderContextSnapshot(await f.assemble())
+    expect(snapshot).toContain('Current working directory: "."')
+    expect(snapshot).not.toContain(JSON.stringify(f.root))
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(f.root)
+  })
+
   it('still recovers a missing directory when the Host marks its context optional', async () => {
     await using f = await fixture()
     await f.contextFiber.dispose()
