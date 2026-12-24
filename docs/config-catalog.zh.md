@@ -5880,6 +5880,8 @@ export interface Config {
   globMaxResults?: number
   /** Max flat matches one `grep` call retains inline; later matches go to the formatted spill file. */
   grepMaxMatches?: number
+  /** Target bytes for multi-file grep samples above the match cap. Zero keeps the first matches. */
+  grepSampleBytes?: number
   /** Max bytes retained for one matched-line preview (the cut preserves UTF-8 boundaries). */
   grepMaxLineBytes?: number
   /** Max bytes of one search's serialized `presentationMeta`; trailing groups/paths drop past it so the persisted card stays bounded. */

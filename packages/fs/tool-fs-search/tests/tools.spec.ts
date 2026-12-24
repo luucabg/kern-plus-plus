@@ -334,6 +334,7 @@ describe('config validation', () => {
     ['globMaxResults', { globMaxResults: 0 }],
     ['grepMaxMatches', { grepMaxMatches: -1 }],
     ['grepMaxLineBytes', { grepMaxLineBytes: 1.5 }],
+    ['grepSampleBytes', { grepSampleBytes: -1 }],
     ['rawOutputMaxBytes', { rawOutputMaxBytes: 0 }],
     ['graceMs', { graceMs: 0 }],
     ['stderrMaxBytes', { stderrMaxBytes: -1 }],
@@ -1146,6 +1147,51 @@ describe('grep results', () => {
   it('strips a CRLF terminator from the matched line text', () => {
     const matches = parseGrepMatches(`${matchLine('a.txt', 1, 'windows line\r\n')}\n`)
     expect(matches[0]?.line).toBe('windows line')
+  })
+
+  it('spreads a capped grep across files while retaining the complete original result and card correspondence', async () => {
+    const { ctx, subprocess, spill } = await setup({ config: { grepMaxMatches: 4, grepSampleBytes: 1024 }, spill: true })
+    subprocess.handler = () => runResult([
+      matchLine('c.ts', 4, 'four'),
+      matchLine('a.ts', 1, 'one'), matchLine('a.ts', 2, 'two'), matchLine('a.ts', 5, 'five'),
+      matchLine('b.ts', 3, 'three'), '',
+    ].join('\n'))
+    const result = await call(ctx, 'grep', { pattern: '.' }, { agent: agent('/w') })
+    if (result.isError) throw new Error('expected grep success')
+    expect(text(result)).toContain('4 of 5 matches, sampled across 3 of 3 files')
+    expect(text(result)).toContain('a.ts\nLine 1: one\nLine 2: two\n\nb.ts\nLine 3: three\n\nc.ts\nLine 4: four')
+    expect(text(result)).not.toContain('five')
+    expect(text(result)).toContain('/spill/grep-results.txt')
+    expect(spill?.saves[0]?.content).toContain('Line 2: two\nLine 5: five\n\nb.ts')
+    expect(spill?.saves[0]?.content).toContain('c.ts\nLine 4: four\n\na.ts')
+    expect(presentGrepResult({ pattern: '.' }, result)).toMatchObject({
+      total: 5, truncated: true,
+      files: [{ path: 'a.ts', matches: [{ lineNumber: 1 }, { lineNumber: 2 }] }, { path: 'b.ts' }, { path: 'c.ts' }],
+    })
+  })
+
+  it('applies the byte target only to over-cap multi-file pages and keeps one whole preview on spill failure', async () => {
+    const { ctx, subprocess } = await setup({ config: { grepMaxMatches: 2, grepSampleBytes: 1 } })
+    const hits = [matchLine('x.ts', 1, '🌐'), matchLine('y.ts', 2, 'other')]
+    subprocess.handler = () => runResult([...hits, ''].join('\n'))
+    const search = () => call(ctx, 'grep', { pattern: '.' }, { agent: agent('/w') })
+    expect(text(await search())).toBe('Found 2 matches\n\nx.ts\nLine 1: 🌐\n\ny.ts\nLine 2: other')
+    hits.push(matchLine('y.ts', 3, 'extra'))
+    const result = await search()
+    expect(text(result)).toContain('1 of 3 matches, sampled across 1 of 2 files')
+    expect(text(result)).toContain('Line 1: 🌐')
+    expect(text(result)).toContain('could not be saved')
+    expect(result.meta).toMatchObject({ total: 3, truncated: true, files: [{ path: 'x.ts' }] })
+  })
+
+  it('keeps the normal single-file page and counts UTF-8 bytes before adding whole file groups', async () => {
+    const { ctx, subprocess } = await setup({ config: { grepMaxMatches: 2, grepSampleBytes: 26 } })
+    const hits = [matchLine('x', 1, '🌐'), matchLine('x', 2, 'two'), matchLine('x', 3, 'three')]
+    subprocess.handler = () => runResult([...hits, ''].join('\n'))
+    const search = () => call(ctx, 'grep', { pattern: '.' }, { agent: agent('/w') })
+    expect(text(await search())).toContain('Found 2 of 3 matches\n\nx\nLine 1: 🌐\nLine 2: two')
+    hits.push(matchLine('y', 4, 'z'))
+    expect(text(await search())).toContain('1 of 4 matches, sampled across 1 of 2 files')
   })
 
   it('caps at grepMaxMatches and spills the full formatted match list', async () => {

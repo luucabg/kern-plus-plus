@@ -8,9 +8,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@deepseek-ai/dsh-tools'
-import type { RetainedItems } from '@deepseek-ai/dsh-output-retention'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
-import type { GrepMatch } from './search-core.ts'
+import type { GrepMatch, GrepPage } from './search-core.ts'
 import { SearchError, classifySearchRun, previewLine, retainGrepMatches, runRipgrep, toWorkdirRelative, trySaveFormattedResult, withPartialDiagnostics } from './search-core.ts'
 import { grepSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
@@ -33,6 +32,8 @@ export const GREP_MAX_LINE_BYTES = 2000
 export interface GrepToolCaps {
   /** Max flat matches retained inline; later matches go to the formatted spill file. */
   maxMatches: number
+  /** Optional soft byte target for a multi-file sample when matches exceed maxMatches. */
+  sampleBytes?: number
   /** Max bytes retained per matched-line preview. */
   maxLineBytes: number
   /** Max bytes of serialized `presentationMeta`; trailing file groups drop past it. */
@@ -216,9 +217,10 @@ export function formatGrepMatches(matches: GrepMatch[]): string {
  * @param spillRef - the saved complete-result reference, or `undefined` when unsaved.
  * @returns the model-facing text.
  */
-export function formatGrepOutput(retained: RetainedItems<GrepMatch>, spillRef: SpillRef | undefined): string {
+export function formatGrepOutput(retained: GrepPage, spillRef: SpillRef | undefined): string {
   const header = retained.truncated
     ? `Found ${retained.kept} of ${retained.seen} matches`
+      + (retained.files ? `, sampled across ${retained.files.shown} of ${retained.files.total} files` : '')
     : `Found ${retained.seen} ${matchNoun(retained.seen)}`
   const body = formatGrepMatches(retained.items)
   if (!retained.truncated) return `${header}\n\n${body}`
@@ -229,7 +231,7 @@ export function formatGrepOutput(retained: RetainedItems<GrepMatch>, spillRef: S
 }
 
 /** Format one already-retained match list for the Native surface. */
-function formatRetainedGrep(retained: RetainedItems<GrepMatch>, spillRef?: SpillRef): string {
+function formatRetainedGrep(retained: GrepPage, spillRef?: SpillRef): string {
   if (retained.seen === 0) return 'No matches found'
   return formatGrepOutput(retained, spillRef)
 }
@@ -324,12 +326,12 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       render: (_args, value) => [{
         type: 'text',
         text: withPartialDiagnostics(
-          formatRetainedGrep(retainGrepMatches(value.matches, caps.maxMatches, caps.maxLineBytes)),
+          formatRetainedGrep(retainGrepMatches(value.matches, caps.maxMatches, caps.maxLineBytes, caps.sampleBytes)),
           value.incomplete,
         ),
       }],
       presentationMeta: (_args, value) =>
-        grepSearchMeta(retainGrepMatches(value.matches, caps.maxMatches, caps.maxLineBytes), caps.maxMetaBytes),
+        grepSearchMeta(retainGrepMatches(value.matches, caps.maxMatches, caps.maxLineBytes, caps.sampleBytes), caps.maxMetaBytes),
     },
     async execute(args, exec) {
       const input = parseGrepArgs(args)
@@ -376,7 +378,7 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       content: [{
         type: 'text',
         text: withPartialDiagnostics(
-          formatRetainedGrep(retainGrepMatches(matches, caps.maxMatches, caps.maxLineBytes), spillRef),
+          formatRetainedGrep(retainGrepMatches(matches, caps.maxMatches, caps.maxLineBytes, caps.sampleBytes), spillRef),
           value.incomplete,
         ),
       }],

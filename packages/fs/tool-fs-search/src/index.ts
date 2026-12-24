@@ -58,6 +58,8 @@ export interface Config {
   globMaxResults?: number
   /** Max flat matches one `grep` call retains inline; later matches go to the formatted spill file. */
   grepMaxMatches?: number
+  /** Target bytes for multi-file grep samples above the match cap. Zero keeps the first matches. */
+  grepSampleBytes?: number
   /** Max bytes retained for one matched-line preview (the cut preserves UTF-8 boundaries). */
   grepMaxLineBytes?: number
   /** Max bytes of one search's serialized `presentationMeta`; trailing groups/paths drop past it so the persisted card stays bounded. */
@@ -82,6 +84,7 @@ export const Config: z<Config> = z.object({
   sampleOverCapGlobResults: z.boolean().required(),
   globMaxResults: z.number().default(GLOB_MAX_RESULTS),
   grepMaxMatches: z.number().default(GREP_MAX_MATCHES),
+  grepSampleBytes: z.number().default(process.env.KERN_DESKTOP === '1' ? 16 * 1024 : 0),
   grepMaxLineBytes: z.number().default(GREP_MAX_LINE_BYTES),
   searchMetaMaxBytes: z.number().default(SEARCH_META_MAX_BYTES),
   rawOutputMaxBytes: z.number().default(RAW_OUTPUT_MAX_BYTES),
@@ -114,6 +117,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const resolved = config as ResolvedConfig
   assertPositiveInteger('globMaxResults', resolved.globMaxResults)
   assertPositiveInteger('grepMaxMatches', resolved.grepMaxMatches)
+  if (resolved.grepSampleBytes !== 0) assertPositiveInteger('grepSampleBytes', resolved.grepSampleBytes)
   assertPositiveInteger('grepMaxLineBytes', resolved.grepMaxLineBytes)
   assertPositiveInteger('searchMetaMaxBytes', resolved.searchMetaMaxBytes)
   assertPositiveInteger('rawOutputMaxBytes', resolved.rawOutputMaxBytes)
@@ -134,6 +138,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   })
   applyGrepTool(ctx, {
     maxMatches: resolved.grepMaxMatches,
+    sampleBytes: resolved.grepSampleBytes,
     maxLineBytes: resolved.grepMaxLineBytes,
     maxMetaBytes: resolved.searchMetaMaxBytes,
     rawOutputMaxBytes: resolved.rawOutputMaxBytes,

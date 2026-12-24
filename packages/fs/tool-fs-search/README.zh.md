@@ -62,7 +62,8 @@ kind: "package-reference"
 |---|---|---|
 | `sampleOverCapGlobResults` | 无（必填） | `true` 在顶层条目之间对超过上限的 `glob` 页面采样；`false` 保留按修改时间排序的前部 |
 | `globMaxResults` | `100` | 一次 `glob` 调用内联展示的最大路径数 |
-| `grepMaxMatches` | `250` | 一次 `grep` 调用内联保留的最大平铺匹配数；后续匹配写入格式化 spill 产物 |
+| `grepMaxMatches` | `250` | `grep` 内联显示的最大匹配数 |
+| `grepSampleBytes` | Kern++ 桌面端为 `16384`，其他环境为 `0` | 多文件匹配数超限时，采样正文的 UTF-8 字节软预算。设为零时保留最先出现的匹配。 |
 | `grepMaxLineBytes` | `2000` | 每条匹配行预览的字节上限，保留 UTF-8 边界 |
 | `rawOutputMaxBytes` | `20000000` | 搜索将解析的完整原始 `rg` stdout 上限；更大的原始输出以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败 |
 | `timeoutMs` | `30000` | 附加到两个工具的协作式工具调用预算，通过 `exec.signal` 强制执行 |
@@ -204,7 +205,7 @@ glob 描述声明了配置的超过上限排序方式。生成的 [`glob` 和 `g
 
 #### Token 影响
 
-内联路径与匹配受 `globMaxResults`、`grepMaxMatches` 与 `grepMaxLineBytes` 约束；调用及其保留结果在压缩（compaction）前留在历史中。
+`glob` 内联显示的路径数不超过 `globMaxResults`。未超限时，`grep` 返回所有匹配行，每条预览受 `grepMaxLineBytes` 限制。若启用 `grepSampleBytes` 且多个文件的匹配总数超过 `grepMaxMatches`，则先按稳定的路径顺序从每个文件各取一条，再轮流选取下一条。达到匹配上限或正文预算后停止采样，至少保留一条预览。标题显示匹配数和文件覆盖情况。若 spill 成功，可读取完整格式化结果。若保存失败，使用 `path` 或 `include` 缩小搜索范围。单文件搜索保留原来的分页方式。调用和保留的结果在压缩前留在历史中。
 
 #### KV Cache 影响
 

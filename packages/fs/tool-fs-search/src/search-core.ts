@@ -363,28 +363,72 @@ export interface GrepMatch {
  * @returns the preview, suffixed with ` (line truncated)` when bytes were cut.
  */
 export function previewLine(line: string, maxBytes: number): string {
+  // Match TextRetainer's decoder for BOMs and unpaired surrogates.
+  if (line.charCodeAt(0) !== 0xfeff && line.isWellFormed() && Buffer.byteLength(line) <= maxBytes) return line
   const retainer = new TextRetainer({ kind: 'head', maxBytes })
   retainer.push(line)
   const kept = retainer.finish()
   return kept.truncated ? `${kept.text} (line truncated)` : kept.text
 }
 
+/** Retained grep lines and the optional coverage of a multi-file sample. */
+export type GrepPage = RetainedItems<GrepMatch> & { files?: { shown: number; total: number } }
+
+/** Select a prefix from each file in rounds. Never cut a path or a preview to end a page. */
+function sampleFiles(matches: GrepMatch[], limit: number, lineBytes: number, targetBytes: number): GrepPage {
+  const groups = new Map<string, GrepMatch[]>()
+  for (const match of matches) {
+    const group = groups.get(match.path)
+    if (group !== undefined) group.push(match)
+    else groups.set(match.path, [match])
+  }
+  // Parallel ripgrep workers can emit file groups in a different order each run.
+  // Sort just the sample's file index. The canonical result and full saved list keep their original order.
+  let active = [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, lines]) => lines)
+  const items: GrepMatch[] = []
+  let bytes = 0
+  let shown = 0
+  rounds: for (let depth = 0; active.length; depth++) {
+    const next: GrepMatch[][] = []
+    for (const group of active) {
+      const match = group[depth]
+      if (match === undefined) continue
+      const line = previewLine(match.line, lineBytes)
+      // Body format: file heading, then "Line N: ..." rows separated by newlines.
+      const heading = depth === 0 ? Buffer.byteLength(match.path) + (shown === 0 ? 1 : 3) : 1
+      bytes += heading + Buffer.byteLength(`Line ${match.lineNumber}: `) + Buffer.byteLength(line)
+      if (items.length && bytes > targetBytes) break rounds
+      if (depth === 0) shown++
+      items.push({ ...match, line })
+      if (items.length === limit) break rounds
+      if (group.length > depth + 1) next.push(group)
+    }
+    active = next
+  }
+  return {
+    items, seen: matches.length, kept: items.length, truncated: true,
+    omitted: { kind: 'exact', count: matches.length - items.length },
+    files: { shown, total: groups.size },
+  }
+}
+
 /**
- * Apply the shared inline cap to a canonical `grep` match list: preview each
- * retained line to `maxLineBytes` and keep the first `maxMatches`. The single
- * retention pass both the model-facing render ({@link module:@deepseek-ai/dsh-tool-fs-search/grep}
- * `formatGrepOutput`) and the search-card projection
- * ({@link module:@deepseek-ai/dsh-tool-fs-search/presentation} `grepSearchMeta`)
- * consume, so text and card never disagree about which matches survived.
- *
- * @param matches - every match the search parsed (the canonical value's matches).
- * @param maxMatches - the inline match cap (the `grepMaxMatches` config).
- * @param maxLineBytes - the per-matched-line preview budget in bytes.
- * @returns the retention outcome over the previewed matches.
+ * Select the same lines for model text and the search card. Leave a complete result untouched.
+ * @param matches - every match from the search, in the original order.
+ * @param maxMatches - maximum number of inline previews.
+ * @param maxLineBytes - per-line preview budget.
+ * @param sampleBytes - body target for over-cap multi-file samples. Zero keeps the original head.
+ * @returns inline lines, exact omission count and file coverage when sampling.
  */
-export function retainGrepMatches(matches: GrepMatch[], maxMatches: number, maxLineBytes: number): RetainedItems<GrepMatch> {
+export function retainGrepMatches(matches: GrepMatch[], maxMatches: number, maxLineBytes: number, sampleBytes = 0): GrepPage {
+  const firstPath = matches[0]?.path
+  if (sampleBytes > 0 && matches.length > maxMatches && matches.some(match => match.path !== firstPath)) {
+    return sampleFiles(matches, maxMatches, maxLineBytes, sampleBytes)
+  }
   const retainer = new ItemRetainer<GrepMatch>({ kind: 'head', maxItems: maxMatches })
-  for (const match of matches) retainer.push({ ...match, line: previewLine(match.line, maxLineBytes) })
+  for (const [index, match] of matches.entries()) {
+    retainer.push(index < maxMatches ? { ...match, line: previewLine(match.line, maxLineBytes) } : match)
+  }
   return retainer.finish()
 }
 

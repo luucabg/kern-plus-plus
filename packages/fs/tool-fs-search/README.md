@@ -62,7 +62,8 @@ Both tools opt into concurrent scheduling with sibling parallel-safe calls. A se
 |---|---|---|
 | `sampleOverCapGlobResults` | none (required) | `true` samples an over-cap `glob` page across top-level entries; `false` keeps the modification-time-ordered head |
 | `globMaxResults` | `100` | Max paths one `glob` call shows inline |
-| `grepMaxMatches` | `250` | Max flat matches one `grep` call retains inline; later matches go to the formatted spill artifact |
+| `grepMaxMatches` | `250` | Maximum number of matches shown inline by `grep` |
+| `grepSampleBytes` | `16384` on Kern++ desktop, `0` elsewhere | Soft UTF-8 byte budget for the body of an over-cap multi-file sample. Zero keeps the first matches. |
 | `grepMaxLineBytes` | `2000` | Byte cap per matched-line preview, preserving UTF-8 boundaries |
 | `rawOutputMaxBytes` | `20000000` | Max complete raw `rg` stdout a search will parse; larger raw output fails with `SEARCH_RAW_OUTPUT_OVERFLOW` |
 | `timeoutMs` | `30000` | Cooperative tool-call budget on both tools, enforced through `exec.signal` |
@@ -204,7 +205,7 @@ Prefix-stable while tool visibility and definitions are unchanged. Registration 
 
 #### Token effect
 
-Inline paths and matches are bounded by `globMaxResults`, `grepMaxMatches`, and `grepMaxLineBytes`; the call and retained result remain in history until compaction.
+`glob` limits the inline list to `globMaxResults`. For searches that fit, `grep` returns all matching lines within `grepMaxLineBytes` per preview. With `grepSampleBytes` enabled, a multi-file result above `grepMaxMatches` shows one match per file before a second from any file, in stable path order. Sampling stops at the match cap or the body budget and always shows at least one preview. The header reports match and file coverage. The complete formatted result stays available when the spill succeeds. Narrow the search with `path` or `include` if saving fails. Single-file searches keep their normal page. The call and retained result remain in history until compaction.
 
 #### KV Cache effect
 

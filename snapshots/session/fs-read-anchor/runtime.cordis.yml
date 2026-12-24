@@ -15,3 +15,17 @@
   name: '@deepseek-ai/dsh-tool-fs'
   config:
     readAnchorLimit: 80
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+  config:
+    sampleOverCapGlobResults: false
+    grepMaxMatches: 2
+    grepSampleBytes: 1024
+
+# Exercise the fallback for a session without an artifact store.
+- id: spill-local
+  disabled: true
+
+- id: spill-policy
+  disabled: true
