@@ -1274,6 +1274,34 @@ describe('hand-declared providers', () => {
     expect(JSON.stringify(firstMutate(mutate))).not.toContain('synthetic-only')
   })
 
+  it('creates a prepaid Refuseless route with its own effort levels and credential', async () => {
+    const { face, mutate, set, onClose } = mountCard()
+    const initialize = vi.spyOn(ctxWith(face).remote.models, 'initializeDefaultModel')
+    fireEvent.click(screen.getByRole('button', { name: 'Refuseless' }))
+    expect(screen.getByText(/prepaid/iu)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'synthetic-only' } })
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true) })
+    expect(firstMutate(mutate)).toMatchObject({
+      ops: [{ path: ['providers', 'refuseless'], value: {
+        displayName: 'Refuseless', apiKeyEnv: 'REFUSELESS_API_KEY',
+        baseURL: 'https://api.refuseless.com/v1', api: 'openai-completions', reasoning: 'low',
+        models: [{
+          id: 'deepseek-v4.1-flash-abliterated', name: 'DeepSeek V4.1 Flash 1214 Abliterated',
+          contextWindow: 1048576, maxTokens: 131072, input: ['text', 'image'],
+          reasoningEfforts: { off: 'off', low: 'low', high: 'high', max: 'max' },
+          compat: {
+            thinkingFormat: 'openai', supportsReasoningEffort: true,
+            requiresThinkingAsText: false, requiresReasoningContentOnAssistantMessages: true,
+          },
+        }],
+      } }],
+    })
+    expect(set).toHaveBeenCalledWith('REFUSELESS_API_KEY', 'synthetic-only')
+    expect(JSON.stringify(firstMutate(mutate))).not.toContain('synthetic-only')
+    expect(initialize).not.toHaveBeenCalled()
+  })
+
   it('creates a custom provider without changing the default model', async () => {
     const { face, mutate, set, onClose } = mountCard()
     const initialize = vi.spyOn(ctxWith(face).remote.models, 'initializeDefaultModel')

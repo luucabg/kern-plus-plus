@@ -405,6 +405,21 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const managed = kern && plan && operations.chatGPT !== undefined && state.writable
   const standardPlan = plan && typeof profile === 'object' && profile !== null
     && Object.keys(profile).every(key => key === 'chatGPTOnly' || key === 'displayName')
+  const runPlan = useMemo(() => operations.chatGPT?.bind(operations), [operations])
+  const changePlan = useCallback(async (enabled: boolean): Promise<boolean> => {
+    if (piAi === undefined) return false
+    if (!enabled && !standardPlan) {
+      await controller.load()
+      return true
+    }
+    const result = await operations.writeSettings(PI_AI_ADAPTER_NS, [
+      enabled
+        ? { op: 'set', path: ['providers', 'openai'], value: { displayName: 'ChatGPT', chatGPTOnly: true } }
+        : { op: 'unset', path: ['providers', 'openai'] },
+    ], piAi.revision)
+    await controller.load()
+    return result.kind === 'written'
+  }, [controller, operations, piAi, standardPlan])
   const protocols = protocolChoices(piAi, PI_AI_PROFILE_PATH, schema)
   const reasoningLevels = reasoningLevelChoices(piAi, PI_AI_PROFILE_PATH, schema)
   // Each mode is offered while its namespace is mounted and enabled while it
@@ -476,23 +491,11 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
             {providerCopy(t('savedProvider'), savedIdentity)}
           </p>
         )}
-      {kern && piAi !== undefined && state.writable && operations.chatGPT !== undefined && (
-        <ChatGPTConnection run={operations.chatGPT}
+      {kern && piAi !== undefined && state.writable && runPlan !== undefined && (
+        <ChatGPTConnection run={runPlan}
           configured={plan}
           occupied={!plan && (profile !== undefined || configured.some(row => row.entry.provider === 'openai'))}
-          changeProfile={async (enabled) => {
-            if (!enabled && !standardPlan) {
-              await controller.load()
-              return true
-            }
-            const result = await operations.writeSettings(PI_AI_ADAPTER_NS, [
-              enabled
-                ? { op: 'set', path: ['providers', 'openai'], value: { displayName: 'ChatGPT', chatGPTOnly: true } }
-                : { op: 'unset', path: ['providers', 'openai'] },
-            ], piAi.revision)
-            await controller.load()
-            return result.kind === 'written'
-          }} />
+          changeProfile={changePlan} />
       )}
       <ul className={styles['rows']}>
         {configured.map((row) => {
@@ -793,7 +796,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           <p>When you switch models, the next provider can receive conversation history and tool results.
             Kern++ keeps private reasoning with the original model and connection.</p>
           <p>Native reasoning is reused when the connection supports it. Gateways can change or discard it.
-            Continuity on SandBase is unverified.</p>
+            Continuity on SandBase and Refuseless is unverified.</p>
         </details>
       )}
       {state.auxiliary !== undefined && (

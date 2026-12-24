@@ -27,6 +27,7 @@ import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
+import { refuseless } from './gateways.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
 import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'
@@ -520,6 +521,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               {t('keyInput')}
               {authHelp}
             </span>
+            {probeBaseURL === refuseless.endpoint && <p className={styles['advancedHint']}>{refuseless.hint}</p>}
             <ApiKeyInput
               t={t}
               value={keyText}

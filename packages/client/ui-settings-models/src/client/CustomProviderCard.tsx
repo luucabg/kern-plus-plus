@@ -10,6 +10,7 @@ import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { apiKeyFailure } from './apiKey.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
+import { gatewayPresets } from './gateways.ts'
 import { EditorFooter } from './EditorFooter.tsx'
 import { validateDeepSeekModels } from './DeepSeekModelsEditor.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
@@ -44,15 +45,6 @@ const ROUTE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const BASE_URL_PLACEHOLDERS: Readonly<Record<string, ModelsKey>> = {
   'anthropic-messages': 'customAnthropicBaseUrlPlaceholder',
   'google-generative-ai': 'customGeminiBaseUrlPlaceholder',
-}
-
-const vultrEndpoint = 'https://api.vultrinference.com/v1'
-const vultrFlash: ModelDraft = {
-  id: 'deepseek-v4.1-flash-1214:free', name: 'DeepSeek V4.1 Flash 1214 · Free',
-  contextWindow: 1048576, maxTokens: 65536,
-  reasoningEfforts: { off: null, minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
-  compat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true, supportsDeveloperRole: false,
-    requiresThinkingAsText: false, requiresReasoningContentOnAssistantMessages: true },
 }
 
 function isHttpUrl(value: string): boolean {
@@ -154,8 +146,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     ...keyMissing ? ['key' as const] : [],
   ])
   // A provider-wide default is valid only for the unchanged single-model preset.
-  const flashPreset = protocol === 'openai-completions' && normalizedBaseURL === vultrEndpoint
-    && models.length === 1 && models[0] === vultrFlash
+  const gateway = gatewayPresets.find(item => item.endpoint === normalizedBaseURL)
+  const effort = protocol === 'openai-completions' && models.length === 1 && gateway?.model === models[0]
+    ? gateway?.effort : undefined
   const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid
     && modelFailure === undefined && keyFailure === undefined
   /** Whether the last refused create found this requirement unmet and it still is. */
@@ -174,7 +167,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         // chain, ADC) instead of resolving a reference nothing ever sets.
         ...storesKey ? { apiKeyEnv: keyRef } : {},
         api: protocol,
-        ...flashPreset ? { reasoning: 'medium' } : {},
+        ...effort === undefined ? {} : { reasoning: effort },
         baseURL: normalizedBaseURL,
         models: models.map(model => ({ ...model })),
       }
@@ -234,7 +227,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
       {protocols.includes('openai-completions') && (
         <div className={styles['rowActions']}>
-          {(['Vultr', 'SandBase'] as const).map(name => (
+          {gatewayPresets.map(({ name, endpoint, model }) => (
             <button type="button" className={styles['secondaryButton']} key={name}
               disabled={profileDisabled || keyDraft.length > 0 || route.length > 0 || models.length > 0
                 || baseURL.length > 0 || taken.includes(name.toLowerCase())}
@@ -242,17 +235,18 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
                 setProtocol('openai-completions')
                 setRoute(name.toLowerCase())
                 setDisplayName(name)
-                setBaseURL(name === 'Vultr' ? vultrEndpoint : 'https://api.sandbase.ai/v1')
-                if (name === 'Vultr') setModels([vultrFlash])
+                setBaseURL(endpoint)
+                if (model !== undefined) setModels([model])
               }}>{name}</button>
           ))}
         </div>
       )}
-      {baseURL === vultrEndpoint && (
-        <p className={styles['advancedHint']}>{flashPreset ? 'Flash 1214 starts at Medium effort. ' : ''}Kern++ checks pricing on the free route before each request. Other IDs may incur charges.</p>
-      )}
-      {baseURL === 'https://api.sandbase.ai/v1' && (
-        <p className={styles['advancedHint']}>SandBase may charge for requests. Preservation of reasoning between tool calls is unverified.</p>
+      {gateway !== undefined && (
+        <p className={styles['advancedHint']}>
+          {effort === 'medium' && 'Flash 1214 starts at Medium effort. '}
+          {effort === 'low' && 'Flash 1214 starts at Low effort. '}
+          {gateway.hint}
+        </p>
       )}
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
