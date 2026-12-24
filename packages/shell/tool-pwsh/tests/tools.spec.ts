@@ -1222,8 +1222,8 @@ describe('renderPwshResult sandbox markers', () => {
     const stack = 'Traceback (most recent call last):\r\n'
       + '  File "tests/test_import.py", line 37, in test_import\r\n    run_import(path)\r\n'
       + '  File "src/ingest.py", line 144, in run_import\r\n    source.read()\r\n'
-    const stderr = Array.from({ length: 28 }, (_, i) => 'ERROR: test_' + i + '\r\n' + (i === 6 ? stack.replace('144', '145') : stack)
-      + 'PermissionError: test directory ' + i + '\r\n').join('') + 'FAILED (errors=28)\r\n'
+    const stderr = Array.from({ length: 28 }, (_, i) => 'ERROR: test_' + String(i) + '\r\n' + (i === 6 ? stack.replace('144', '145') : stack)
+      + 'PermissionError: test directory ' + String(i) + '\r\n').join('') + 'FAILED (errors=28)\r\n'
     const sample = { ...base, exitCode: 1, stderr: { text: stderr, truncated: false } }
     vi.stubEnv('KERN_DESKTOP', '0')
     try {
@@ -1241,6 +1241,42 @@ describe('renderPwshResult sandbox markers', () => {
       expect(renderPwshResult({ ...sample, stdout: sample.stderr, stderr: base.stderr })).toContain(stderr)
       const collision = '[Kern++ stack 1]\n' + stderr
       expect(renderPwshResult({ ...sample, stderr: { text: collision, truncated: false } })).toContain(collision)
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it('explains a denied Windows tempfile cleanup without hiding errors or changing escalation', () => {
+    const trace = 'Traceback (most recent call last):\r\n'
+      + '  File "C:\\Python\\Lib\\tempfile.py", line 906, in onexc\r\n    _resetperms(path)\r\n'
+      + "PermissionError: [WinError 5] Acceso denegado: 'C:\\\\Temp\\\\dsh-SAMPLE\\\\tmp123'\r\n"
+    const failed = {
+      ...base, exitCode: 1, stderr: { text: trace, truncated: false },
+      sandbox: { mode: 'workspace-write' as const, denied: true, enforcement: 'partial' as const },
+    }
+    vi.stubEnv('KERN_DESKTOP', '1')
+    try {
+      const rendered = renderPwshResult(failed)
+      expect(rendered).toContain(trace)
+      expect(rendered).toContain('tempfile.mkstemp()')
+      expect(rendered).toContain('blocked')
+      expect(rendered).not.toContain('sandbox_permissions')
+      expect(rendered.endsWith('[sandbox: file access denied under workspace-write mode]\n[exit code: 1]')).toBe(true)
+      expect(renderPwshResult(failed, ['danger-full-access'])).toContain(escalationHintMarker('command'))
+      // A trailing Get-ChildItem can succeed after python.exe failed. The error remains on stderr.
+      const compound = { ...failed, exitCode: 0, sandbox: { ...failed.sandbox, denied: false } }
+      const diagnostic = renderPwshResult(compound, ['danger-full-access'])
+      expect(diagnostic).toContain(trace)
+      expect(diagnostic).toContain('tempfile.mkstemp()')
+      expect(diagnostic).not.toMatch(/sandbox_permissions|\[exit code:|\[sandbox:/u)
+      for (const other of [
+        { ...failed, stderr: { text: trace.replace('tempfile.py', 'app.py'), truncated: false } },
+        { ...failed, stderr: { text: trace.replace('WinError 5', 'WinError 32'), truncated: false } },
+        { ...failed, stderr: { text: trace.slice(trace.indexOf('  File')), truncated: false } },
+        { ...failed, sandbox: { ...failed.sandbox, mode: 'read-only' as const } },
+        { ...base, exitCode: 1, stderr: failed.stderr },
+        { ...failed, timedOut: true },
+      ]) expect(renderPwshResult(other)).not.toContain('tempfile.mkstemp()')
+      vi.stubEnv('KERN_DESKTOP', '0')
+      expect(renderPwshResult(failed)).not.toContain('tempfile.mkstemp()')
     } finally { vi.unstubAllEnvs() }
   })
 

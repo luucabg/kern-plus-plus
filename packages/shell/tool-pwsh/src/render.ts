@@ -35,15 +35,31 @@ function repeatedStacks(text: string): string {
     } else {
       if (!prior.label) {
         prior.label = ++labels
-        parts[prior.index] = '[Kern++ stack ' + prior.label + ']\n' + stack
+        parts[prior.index] = '[Kern++ stack ' + String(prior.label) + ']\n' + stack
       }
-      parts.push('[Kern++ same as stack ' + prior.label + ']\n')
+      parts.push('[Kern++ same as stack ' + String(prior.label) + ']\n')
     }
     offset = match.index + stack.length
   }
   if (!labels) return text
   parts.push(text.slice(offset))
   return parts.join('')
+}
+
+// A private directory can be created but unusable by the restricted Windows token.
+// A later PowerShell statement may exit cleanly. The traceback is advisory only.
+function failedTempDirectory(result: RenderablePwshResult): boolean {
+  if (process.env.KERN_DESKTOP !== '1' || result.sandbox?.mode !== 'workspace-write'
+    || result.sandbox.runnerFailed || result.timedOut || result.stopped !== undefined
+    || result.signal !== null || result.exitCode === null) return false
+  const stderr = result.stderr.text
+  if (!stderr.includes('Traceback (most recent call last):')) return false
+  if (!/^PermissionError: \[(?:WinError 5|Errno 13)\]/mu.test(stderr)) return false
+  const frames = /^  File "[^"\r\n]*[\\/]tempfile\.py", line \d+, in ([_a-z]+)\r?$/gmu
+  for (const match of stderr.matchAll(frames)) {
+    if (/^(?:_cleanup|_rmtree|_resetperms|_dont_follow_symlinks|onexc|cleanup|__exit__)$/u.test(match[1] ?? '')) return true
+  }
+  return false
 }
 
 /* jscpd:ignore-start -- deliberate twin of dsh-tool-bash/render.ts (Agent Note). */
@@ -94,6 +110,11 @@ export function renderPwshResult(
   if (body.length === 0) body = '(no output)'
 
   const markers: string[] = []
+  if (failedTempDirectory(result)) {
+    markers.push('[Kern++: stderr shows a Python temporary directory access error. Check the first exception before cleanup. '
+      + 'For a new synthetic file check, tempfile.mkstemp() can use the session temp root. Close the descriptor and remove the file in finally. '
+      + 'Keep existing checks intact and report them as blocked until they pass. Do not change permissions.]')
+  }
   // Keep the exit marker last because parseExitStatus anchors there.
   if (result.sandbox?.denied) {
     markers.push(sandboxDenialMarker(result.sandbox.mode))
