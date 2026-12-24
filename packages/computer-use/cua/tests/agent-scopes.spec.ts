@@ -1,4 +1,5 @@
 /** CUA tool and prompt ownership follows live Agent presets and provider disposal. */
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -10,6 +11,8 @@ import Subprocess from '@deepseek-ai/dsh-subprocess'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -30,7 +33,8 @@ const provider = {
       permissionParameters: (_method, permission, locale) => ({ permission, locale }),
       getGuidance: kind => kind === 'raw' ? 'Fixture CUA guidance' : 'Fixture CUA program guidance',
       capabilities: {
-        platform: 'macos', methods: ['getCapabilities', 'getApp', 'getState'], appLevelAccessibility: true,
+        platform: process.env.KERN_DESKTOP === '1' ? 'windows' : 'macos', systemInput: process.env.KERN_DESKTOP === '1',
+        methods: ['getCapabilities', 'getApp', 'getState'], appLevelAccessibility: true,
         keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels',
       },
     })
@@ -66,6 +70,36 @@ async function cuaPrompts(ctx: Context, agent: Agent): Promise<string[]> {
   return (await ctx.systemPrompt.assemble({ scope: agent })).sections
     .filter(section => section.name === 'computer-use:dsh-cua').map(section => section.text)
 }
+
+it('keeps the Windows operator manual in the required skill only when the agent can load it', async () => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const { ctx, create } = await setup()
+  await ctx.plugin(SkillRegistry)
+  const mounted = await ctx.plugin(provider, { blockSystemInput: false })
+  const { agent } = await create('desktop-docs', 'standard')
+  const prompt = async () => (await cuaPrompts(ctx, agent))[0]
+  expect(await prompt()).toContain('Fixture CUA program guidance')
+  const remove = ctx.tools.register(defineTool({
+    name: 'skill', description: 'Read a skill.', parameters: {},
+    output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'fixture',
+  }))
+  const initial = await prompt()
+  expect(initial).toContain('computer-use')
+  expect(initial).toContain('approval')
+  expect(initial).not.toContain('Fixture CUA program guidance')
+  const skill = await ctx.skills.get('computer-use')
+  const rules = (await readFile(new URL('../assets/computer-use.md', import.meta.url), 'utf8')).trimEnd()
+  expect(skill?.content.startsWith(rules)).toBe(true)
+  expect(skill?.content).toContain('Fixture CUA program guidance')
+  expect(skill?.content).toContain('Maximum click holdMs')
+  expect(skill?.content).toContain('System keyboard or mouse input')
+  await mounted.update({ blockSystemInput: true })
+  expect(await prompt()).toContain('System input is blocked')
+  expect((await ctx.skills.get('computer-use'))?.content).not.toContain('System keyboard or mouse input')
+  remove()
+  expect(await prompt()).toContain('Fixture CUA program guidance')
+})
 
 /** Commit the selected Agent's prepared system messages. */
 async function commitPrompt(ctx: Context, agent: Agent) {

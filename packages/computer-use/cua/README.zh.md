@@ -228,7 +228,7 @@ MUST read and follow this entire skill before any cua tool call, including capab
 
 #### Token 影响
 
-每条目录简介有 332 个字符。每次加载会以工具结果或注入消息的形式追加 18,167 个字符的正文。按 `ceil(字符数 / 4)` 估算，简介约占 83 个 token，正文约占 4,542 个 token。估算不含 `dsh-tool-skill` 提供的目录和正文包装，也不含工具声明。实际用量取决于模型的分词器。
+以下估算仅针对基础规则。每条目录简介有 332 个字符。每次加载会以工具结果或注入消息的形式追加 18,167 个字符的正文。按 `ceil(字符数 / 4)` 估算，简介约占 83 个 token，正文约占 4,542 个 token。估算不含 `dsh-tool-skill` 提供的目录和正文包装，也不含工具声明。实际用量取决于模型的分词器。在 Windows 版 Kern++ 中，同时提供 `cua_run_code` 和 `skill` 的智能体会在系统提示中收到简短且稳定的安全说明。必读的 `computer-use` 技能包含适用当前输入策略的完整 Windows API 参考，原有的技能调用就能一并加载。缺少技能服务或工具时保留内联说明。原始模式保留桥接说明。权限检查由宿主独立执行。
 
 #### KV Cache 影响
 

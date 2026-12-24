@@ -228,7 +228,7 @@ MUST read and follow this entire skill before any cua tool call, including capab
 
 #### Token effect
 
-The catalog description adds 332 characters per entry. Each load appends 18,167 characters as a tool result or injected message. At `ceil(characters / 4)`, that is about 83 tokens for the description and 4,542 for the rules. These estimates exclude the catalog and skill wrappers and the tool declaration from `dsh-tool-skill`. Actual usage depends on the model’s tokenizer.
+These estimates cover the base rules only. The catalog description adds 332 characters per entry. Each load appends 18,167 characters as a tool result or injected message. At `ceil(characters / 4)`, that is about 83 tokens for the description and 4,542 for the rules. These estimates exclude the catalog and skill wrappers and the tool declaration from `dsh-tool-skill`. Actual usage depends on the model’s tokenizer. On Kern++ for Windows, agents with `cua_run_code` and `skill` get a short, stable safety notice in the system prompt. The required `computer-use` skill includes the full Windows API reference with the current input policy. Loading it takes the existing skill call. Agents without the skill service or tool keep the inline instructions. Raw mode keeps its bridge instructions. Permission checks run independently in the host.
 
 #### KV Cache effect
 

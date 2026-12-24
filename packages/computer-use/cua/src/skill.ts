@@ -11,9 +11,11 @@ const DESCRIPTION = 'MUST read and follow this entire skill before any cua tool 
  * registry layer, a project skill replaces it, and it replaces skills from custom and user directories.
  * Read the rules by filesystem path so the packaged SDK resolves them in its virtual filesystem.
  * @param ctx - Context carrying the skill registry.
+ * @param windowsReference - Live Windows API instructions for the desktop program tool.
  * @throws When the packaged rules cannot be read.
  */
-export function registerComputerUseSkill(ctx: Context): void {
+export function registerComputerUseSkill(ctx: Context, windowsReference?: string): void {
+  const rules = readFileSync(fileURLToPath(new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd()
   ctx.skills.register({
     name: 'computer-use',
     description: process.env['KERN_DESKTOP'] === '1'
@@ -21,6 +23,6 @@ export function registerComputerUseSkill(ctx: Context): void {
       : DESCRIPTION,
     source: 'runtime',
     provider: 'dsh-cua',
-    content: readFileSync(fileURLToPath(new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd(),
+    content: windowsReference ? `${rules}\n\n# Windows Computer Use reference\n\n${windowsReference}` : rules,
   })
 }

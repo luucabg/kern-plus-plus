@@ -82,7 +82,7 @@ export function fixedScreenshotTarget(configured: CuaScreenshotTargetConfig, ima
  * @returns Exact registration disposer, draining programs before native resources can close.
  */
 export function installCuaTools(
-  ctx: Context, config: CuaConfig, tool: ToolDefinition, guidance: string, programGuidance: string,
+  ctx: Context, config: CuaConfig, tool: ToolDefinition, guidance: string, programGuidance: (agent: Agent) => string,
   releaseInputs: (agent: Agent) => Promise<void>,
 ): () => void | Promise<void> {
   // PTC publishes the installed JS entry; automatic CUA initialization follows the Host's code format.
@@ -136,7 +136,7 @@ var cua = connectCua(() => tools.cua);
         scope.ctx.effect(() => () => { scopes.delete(agent) }, 'cua.agent-tools')
       }
       const remove = register(entry.scope.ctx, source,
-        mode === 'raw' ? rawPrompt : { ...prompt, text: programGuidance })
+        mode === 'raw' ? rawPrompt : { ...prompt, text: () => programGuidance(agent) })
       entry.current = { source, remove }
     }
     const syncAll = (): void => { for (const agent of base.agents.list()) sync(agent) }
