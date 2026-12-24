@@ -12,7 +12,7 @@ If the workspace stays empty for ten seconds, choose **Reload workspace**. The b
 2. Open **Models & accounts**. Connect a provider and select a model from the composer. The adjacent reasoning control offers only the levels configured for that model. On a narrow panel, the controls collapse to icons.
 3. Give the agent a success criterion and the project's test command. For example, ask it to reproduce a failing test, make the smallest appropriate change, rerun it and list any checks it skipped.
 4. Use **Files** and **Terminal** to inspect the work. For a running web app, enter its local address in **Browser** and ask the agent to check it. Verify the site and model when Kern++ requests access.
-5. Review the diff and the observed results. If a request fails, return to its conversation and use **Continue generating** when offered. Check the last completed action before resuming a task with side effects.
+5. Review the diff and the last completed action. If you quit Kern++ while a model is responding, reopen that conversation with an empty composer and choose **Continue generating** when offered. This starts a new turn and can consume quota. A deliberate **Stop**, a crash or an interrupted tool requires checking the workspace before sending a follow-up.
 
 ## Search in the browser
 

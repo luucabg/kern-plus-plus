@@ -4,7 +4,7 @@ import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 
@@ -35,6 +35,48 @@ it.each<TurnEndReason>([
   { kind: 'interrupted' }, { kind: 'forked' }, { kind: 'aborted', reason: { kind: 'user' } },
 ])('leaves a $kind turn unchanged', (reason) => {
   expect(definition.wire.view(fold(events(reason)))).toBeNull()
+})
+
+it('offers explicit continuation after shutdown during generation and only after a safe settlement', () => {
+  const shutdown: TurnEndReason = { kind: 'aborted', reason: { kind: 'disposed' } }
+  const interrupted: SessionEvent<'assistant/message'> = {
+    type: 'assistant/message', seq: SessionSeq(3), time: 0, surfaceOp: 'append',
+    data: { turn: 1, step: 1, stream: [], interrupted: true, message: createAssistantMessage({
+      content: [{ type: 'text', text: 'In progress' }], source: { provider: 'test', model: 'test' },
+    }) },
+  }
+  const partial = (reason: TurnEndReason) => events(reason).map(e => e.type === 'assistant/attempt' ? interrupted : e)
+  const log = partial(shutdown)
+  const state = fold(log.slice(0, -1))
+  const restored = definition.stateSchema.parse(JSON.parse(JSON.stringify(state)))
+  expect(restored.ending).toBeNull()
+  expect(fold(log).ending).toBe(5)
+  expect(log.slice(-1).reduce((s, e) => definition.apply(s, e), restored)).toEqual(fold(log))
+  expect(fold(events(shutdown)).ending).toBe(5)
+  expect(fold(log.filter(e => e.type !== 'user/message')).ending).toBeNull()
+  expect(fold(log.filter(e => e.type !== 'assistant/message')).ending).toBeNull()
+  expect(fold(partial({ kind: 'aborted', reason: { kind: 'user' } })).ending).toBeNull()
+  expect(fold(partial({ kind: 'interrupted' })).ending).toBeNull()
+  expect(fold(partial(failed('SERVER'))).ending).toBeNull()
+  const step: SessionEvent<'step/start'> = { type: 'step/start', seq: SessionSeq(5), time: 0, data: { turn: 1, step: 2 } }
+  expect(fold([...log.slice(0, -1), step, ...log.slice(-1)]).ending).toBeNull()
+  const complete: SessionEvent<'assistant/message'> = {
+    ...interrupted, data: { turn: 1, step: 1, stream: [], message: interrupted.data.message },
+  }
+  expect(fold(log.map(event => event === interrupted ? complete : event)).ending).toBeNull()
+  const callId = brandString<ToolCallId>('dispatched')
+  const call: SessionEvent<'tool/call'> = {
+    type: 'tool/call', seq: SessionSeq(4), time: 0,
+    data: { turn: 1, step: 1, callId, name: 'write', arguments: '{}' },
+  }
+  expect(fold([...log.slice(0, -2), call, ...log.slice(-2)]).ending).toBeNull()
+  const toolReply: SessionEvent<'assistant/message'> = {
+    ...interrupted, data: { ...interrupted.data, message: createAssistantMessage({
+      content: [{ type: 'tool-call', id: callId, name: 'write', arguments: '{}' }],
+      source: { provider: 'test', model: 'test' },
+    }) },
+  }
+  expect(fold(log.map(event => event === interrupted ? toolReply : event)).ending).toBeNull()
 })
 
 it('requires admitted human input and a failed settlement in the last step', () => {
@@ -69,7 +111,7 @@ it('keeps unrelated events and repeated settlements reference-stable', () => {
   expect(definition.apply(state, base[4]!)).toBe(state)
   expect(definition.apply(definition.init(), base[1]!)).toBe(definition.init())
   const reset = definition.apply(state, base[1]!)
-  expect(reset.failedAttempt).toBe(false)
+  expect(reset.settlement).toBeNull()
 })
 
 it('restores a checkpoint plus suffix identically to full replay and retires on a new turn', () => {
@@ -117,7 +159,7 @@ it('publishes a complete-log result independently of the visible page and releas
   expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBe(ending)
   expect(changed.mock.calls.map(([, key, value]) => [key, value])).toEqual([['conversationContinuation', null], ['conversationContinuation', ending]])
   expect(checkpointRowsOf(ctx, session).conversationContinuation)
-    .toEqual({ ver: 4, seq: ending, val: { admitted: false, failedAttempt: false, ending } })
+    .toEqual({ ver: 5, seq: ending, val: { admitted: false, settlement: null, ending } })
   session.append('turn/start', { turn: 2 })
   expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBeNull()
   expect(changed).toHaveBeenCalledTimes(3)
@@ -134,7 +176,7 @@ it('restores valid, absent and outdated checkpoints through the registry', async
   await ctx.sessionProjections.register(definition)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('restored') })
   const log = events(failed('SERVER'))
-  const checkpoint = { conversationContinuation: { ver: 4, seq: SessionSeq(2), val: fold(log.slice(0, 3)) } }
+  const checkpoint = { conversationContinuation: { ver: 5, seq: SessionSeq(2), val: fold(log.slice(0, 3)) } }
   const apply = vi.spyOn(definition, 'apply')
   const restore = (rows: typeof checkpoint | Record<string, never>) => restoreCheckpoint(ctx, rows, {
     header: session.header, events: log, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
@@ -145,7 +187,7 @@ it('restores valid, absent and outdated checkpoints through the registry', async
   expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(log.slice(3).map(event => event.seq))
   expect(restore({}).snapshot.values.conversationContinuation).toBe(5)
   // An outdated row is discarded and the key refolds from init over the whole log.
-  const outdated = { conversationContinuation: { ...checkpoint.conversationContinuation, ver: 3 } }
+  const outdated = { conversationContinuation: { ...checkpoint.conversationContinuation, ver: 4 } }
   apply.mockClear()
   expect(restore(outdated).snapshot.values.conversationContinuation).toBe(5)
   expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(log.map(event => event.seq))

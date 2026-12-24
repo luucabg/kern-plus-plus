@@ -17,7 +17,7 @@ export type { SessionListMetadata } from '@deepseek-ai/dsh-session-query/types'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
-    /** Eligible latest failed turn/end for an empty prompt, or null. */
+    /** Latest turn/end eligible for explicit continuation after failure or shutdown, or null. */
     conversationContinuation: SessionSeq | null
     /**
      * Image-intake limits enforced by the Session prompt endpoint. Boot

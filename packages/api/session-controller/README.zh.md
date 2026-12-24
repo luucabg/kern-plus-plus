@@ -117,7 +117,7 @@ GUI 模型选择要求确切提供方／模型对出现在可用目录中；不�
 
 Blockquote 作为普通 prompt 文本传递，不携带 quote 元数据。本地提交回显与持久消息使用同一文本渲染规则；队列编辑替换 content，同时保留 prompt 关联信息。
 
-空的 `prompt.content` 数组仅在普通 Session 空闲、最新失败符合继续条件且使用 queue 模式时请求新轮次。待消费的用户输入阻止准入，非唤醒的注入上下文保留。`conversationContinuation` 提供共用的六码手动策略，独立于提供方重试配置。输入遵循普通 inbox 和 Loop 准入，记录带 `source.kind: 'retry'` 的空 `user/message`；输入身份与调用方元数据用于去重和恢复。仅含空白的文本块仍无效。
+空的 `prompt.content` 数组显式请求在空闲的普通 Session 中以 queue 模式开启新轮次。`conversationContinuation` 投影允许在特定提供方错误后或生成期间正常退出后继续。最后一次请求必须已记录一次尝试或一条不含工具调用的中断回复。主动停止、意外崩溃或工具执行中断都不符合条件。Host 在准入前再次检查继续资格和待处理的用户输入。非唤醒的注入上下文保留在队列中。inbox 记录带有 `source.kind: 'retry'` 和调用方元数据的空 `user/message`，用于去重和恢复。仅含空白的文本块仍无效。
 
 <a id="model-experience"></a>
 ## 模型体验
