@@ -49,6 +49,16 @@ The [Codex app server](https://developers.openai.com/codex/app-server/) is a use
 
 Private state is routed separately from visible text. The adapter binds it to the originating model and provider, with protocol and endpoint checks for newly recorded sessions. Older untagged history cannot establish endpoint identity. Start fresh when replacing an older provider or changing its account. No client can reconstruct private blocks a provider withheld or an interrupted stream never delivered.
 
+## Understanding a slow response
+
+Open **Usage** under the completed answer. If the button is hidden, choose **Detailed** under **Performance & usage** in Settings. The panel needs a complete turn with consistent provider totals.
+
+- **Waiting for output** adds the waits for the first token of each request. That token can be reasoning or a tool call.
+- **Generation** adds the time from each first token to its completed message. The speed includes all reported output, including reasoning. Tool execution is separate. If timing or usage is incomplete, some readings stay hidden.
+- A **≥** marks a minimum when the service only reported part of a breakdown. Cached input is part of the prompt. Reasoning is part of the output. Neither should be counted twice.
+
+The speed in the composer covers the session. It pairs each measured output with that attempt’s own streaming time. The wait before a retry still contributes to elapsed time. These figures describe delivery at the client. A remote provider controls batching, accelerator capacity and speculative decoding.
+
 ## Keeping context across long tasks
 
 **Settings → General → Context compaction** defaults to **Adaptive**. Use **Standard** for the original DSH summary with recent excerpts. To request a checkpoint in either mode, type `/compact` in an idle chat. The preference persists across restarts. A checkpoint changes what the model sees on the next step. The original conversation still exists on disk.
@@ -128,6 +138,36 @@ Each row is a single live run on an isolated copy of the same starting project f
 - **Follow-up.** The Windows shell tool now describes compatible test options. On four recorded Python error messages, referencing identical stacks reduced the model-facing text from 122,802 to 80,618 characters. Each message could be reconstructed exactly. This is a measurement of text size. The effect on task completion and token billing remains unmeasured.
 
 We used the Kern++ build with the Windows interruption shortcut and [upstream DSH 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-alpha.1) through the SDK agent profile. In a checkout with full history, `git rev-parse ":/^Scope native navigation to approved controls and interrupt Computer Use from any Windows app"` identifies the exact Kern++ revision tested. Codex used the official CLI 0.180.0-alpha.5 with user configuration, web search, additional apps and subagents disabled. Setup failures excluded from scoring included two interrupted Kern++ ticket attempts during instrumentation setup and one read-only Codex import attempt before the Windows sandbox was provisioned. The scored runs kept the original deadlines.
+
+### DeepSeek Flash 1214 · December 24
+
+We ran three fresh synthetic projects on Windows through the SDK with the Standard coding preset. Each pair used the same starting commit, instructions from the user, seed, Vultr model route, tool names, medium effort with thinking enabled, 65,536 maximum output tokens per request and a 20-minute deadline per project. Each harness kept its own system prompt and tool descriptions. Runs were serial. Server load and cache state could vary.
+
+| Harness | Graph planner | Concurrent cache | Schedule and CSV | Completed | Model requests | Input / cached | Output / reasoning | Total | Observed tok/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [DSH 0.4.0-alpha.1](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-alpha.1) | 8/8 | 7/8 | 8/8 | 2/3 | 26 | 398,468 / 301,632 | 25,090 / 11,121 | 26m 56s | 17.69 |
+| Kern++ with range editing and experimental instructions | 8/8 | 7/8 | 8/8 | 2/3 | 22 | 330,587 / 243,328 | 25,850 / 12,330 | 30m 50s | 14.83 |
+
+All six submissions preserved and passed the project tests, added regression tests and caught three subsequent faults per project. Both missed the same prewritten rule. If a loader threw synchronously, a second immediate call retried before the first caller could observe its rejection. Both correctly shared asynchronous rejections and retried after settlement. The task wording also admits an immediate retry after a synchronous throw. Under that interpretation both would pass.
+
+**What changed.** On the first two projects, the build before range editing scored 16/16 with 17,057 output tokens. The experimental version scored 15/16 with 16,920. We retained the original coding instructions. A single run per version cannot isolate a prompt effect.
+
+**What we verified.** Every nonempty tool-linked reasoning replay matched the original streamed data, including 54 of 54 in Kern++ and 76 of 76 in DSH. Kern++ used `reasoning_content`. DSH used an alias on this route. Exact transmission cannot establish internal reuse. The stream occupied 94% of elapsed time for Kern++ and 88% for DSH. Here the rate uses provider output less one token per response, divided by time between the first and last content-bearing chunks. The desktop uses message settlement as the end of the interval.
+
+**Shorter edits.** None of the three tasks required the new range syntax. In a separate directed trial the model first supplied the exact block together with its line range, then retried with just the endpoints. The [updated edit tool](packages/fs/tool-fs/README.md) accepted the original call in a local desktop replay. A stale or incomplete read still fails. On 290 eligible replacements sampled from 50 upstream commits, the shortened arguments reproduced every file exactly. An offline tokenizer estimated 70,138 versus 54,294 tokens for those arguments alone. The extra schema also costs about 70 input tokens before caching. Whole-task savings have not been established.
+
+### Field Notes · retained configuration
+
+We ran a separate project after restoring the original coding instructions. Each harness implemented quoted search, Unicode matching, pagination, a terminal view and a JSON endpoint. Both passed **8/8** external groups, including 60 deterministic combinations, and caught all three injected regressions. Both adjusted their own test data or expectations after a failing run. The operator ran the external checks without editing either submission.
+
+| Harness | Project tests | Requests | Input / cached | Output / reasoning | Exact reasoning replays | Elapsed | Observed tok/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSH 0.4.0-alpha.1 | 13/13 | 10 | 194,607 / 142,528 | 14,285 / 9,312 | 37/37 | 16m 26s | 15.18 |
+| Kern++ | 14/14 | 9 | 179,212 / 133,184 | 15,682 / 11,131 | 29/29 | 14m 56s | 18.05 |
+
+Kern++ generated 1,397 more tokens and finished 90 seconds sooner on this task. Observed delivery was faster. Neither run used the range syntax. One matched pair on a shared service cannot establish a general advantage. We keep this result separate from the three experimental pairs above.
+
+To locate the original and retained configurations in a checkout with full history, run `git rev-parse ":/^Locate rejected desktop patch hunks without disclosing file contents"` and `git rev-parse ":/^Wait for workspace selection and an editable composer across locales"`.
 
 ### Next priorities
 
