@@ -5853,6 +5853,8 @@ export interface Config {
   readLimit?: number
   /** Default lines for anchored reads, capped at readLimit. Zero omits the option from the tool. */
   readAnchorLimit?: number
+  /** Mark long reads by block unless the caller requests a number on every line. */
+  readBlockMarkers?: boolean
   /** Maximum characters returned for a single line before truncation. */
   readMaxLineLength?: number
   /** Maximum bytes returned for the selected lines of one `read` call. */

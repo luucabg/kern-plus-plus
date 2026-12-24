@@ -172,13 +172,39 @@ export async function buildWindow(
   return finish(acc, request, displayPath)
 }
 
+/** Keep narrow views precise for diagnostics and edits. */
+export const DENSE_READ_LINES = 80
+
+// Retain contiguous source, preferring a blank boundary over splitting a block.
+// Only the model-facing text changes. A literal marker in the source or a
+// non-contiguous result makes counting ambiguous, so keep every number then.
+function renderLines(lines: FileTextLine[], blocks: boolean): string {
+  const first = lines[0]?.number ?? 0
+  if (!blocks || lines.length <= DENSE_READ_LINES
+    || lines.some((line, i) => line.number !== first + i || /\[L\d+\]|[\r\n]/u.test(line.text))) {
+    return lines.map(line => `${line.number}: ${line.text}`).join('\n')
+  }
+  const body: string[] = []
+  let start = 0
+  for (const [i, line] of lines.entries()) {
+    const gap = i - start
+    if (i === 0 || gap >= 40 || (gap >= 20 && !lines[i - 1]?.text.trim() && line.text.trim())) {
+      body.push(`[L${line.number}]`)
+      start = i
+    }
+    body.push(line.text)
+  }
+  return body.join('\n')
+}
+
 /**
- * Format a read outcome as one OpenCode-style line-numbered text block body.
+ * Format a read outcome as one OpenCode-style text block body.
  * @param displayPath - the backend-resolved path rendered in the envelope's `<path>` element.
  * @param outcome - the windowed read to render.
- * @returns the model-facing envelope: numbered lines plus a continuation or end-of-file footer.
+ * @param blocks - allow sparse labels on long, unambiguous windows.
+ * @returns the model-facing envelope with a continuation or end-of-file footer.
  */
-export function formatReadOutput(displayPath: string, outcome: FileReadOutcome): string {
+export function formatReadOutput(displayPath: string, outcome: FileReadOutcome, blocks = false): string {
   const endLine = outcome.lines.at(-1)?.number ?? Math.max(0, outcome.offset - 1)
   let footer: string
   if (outcome.truncatedByBytes) {
@@ -189,7 +215,7 @@ export function formatReadOutput(displayPath: string, outcome: FileReadOutcome):
     footer = `(End of file - total ${outcome.totalLines} lines)`
   }
   const body = outcome.lines.length > 0
-    ? `${outcome.lines.map(line => `${line.number}: ${line.text}`).join('\n')}\n\n${footer}`
+    ? `${renderLines(outcome.lines, blocks)}\n\n${footer}`
     : footer
   return `<path>${displayPath}</path>
 <type>file</type>

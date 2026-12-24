@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, ReadResultView, ToolExecution, ToolResult } from '@deepseek-ai/dsh-tools'
 import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
-import { buildWindow, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
+import { buildWindow, DENSE_READ_LINES, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
 import { requireRegularReadTarget, resolveRegularReadTarget } from './read-target.ts'
 import type { CallFileSelection, CallFiles } from './exec-host.ts'
 import type { ReadRanges } from './read-ranges.ts'
@@ -27,6 +27,8 @@ export const STREAM_MIN_SIZE = 10 * 1024 * 1024
 export interface ReadToolCaps {
   /** Anchored default line count, or zero to omit anchors. */
   anchorLimit: number
+  /** Permit block labels in the model-facing text of long reads. */
+  blockMarkers: boolean
   /** Default and maximum number of lines returned by one call. */
   limit: number
   /** Maximum characters returned for a single line. */
@@ -112,11 +114,19 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
       text: 'Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.',
       retirement: 'The read tool is no longer available. Its guidance no longer applies.',
     },
-    description: 'Read a UTF-8 text file and return line-numbered content.',
+    description: caps.blockMarkers
+      ? 'Read UTF-8. Group independent lookups. For large files, locate the relevant code, callers and tests first. In long reads a standalone [L42] labels the next line as 42.'
+      : 'Read a UTF-8 text file and return line-numbered content.',
     parameters: {
       file_path: { type: 'string', required: true, description: 'Path to read, resolved by the filesystem backend.' },
       offset: { type: 'number', description: '1-based first line to return. Defaults to 1.' },
       limit: { type: 'number', description: `Maximum number of lines to return. Defaults to ${caps.limit}.` },
+      ...caps.blockMarkers ? {
+        line_numbers: {
+          type: 'boolean' as const,
+          description: `Number every line. Automatic for up to ${DENSE_READ_LINES} lines.`,
+        },
+      } : {},
       ...caps.anchorLimit === 0 ? {} : {
         anchor: {
           type: 'string' as const,
@@ -157,7 +167,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
             lines: value.lines,
             totalLines: value.totalLines,
             ...truncatedByBytes ? { truncatedByBytes: true } : {},
-          }),
+          }, caps.blockMarkers && !args.line_numbers),
         }]
       },
       // Project the structured window into persisted `meta` so a UI's read card

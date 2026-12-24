@@ -45,6 +45,8 @@ export interface Config {
   readLimit?: number
   /** Default lines for anchored reads, capped at readLimit. Zero omits the option from the tool. */
   readAnchorLimit?: number
+  /** Mark long reads by block unless the caller requests a number on every line. */
+  readBlockMarkers?: boolean
   /** Maximum characters returned for a single line before truncation. */
   readMaxLineLength?: number
   /** Maximum bytes returned for the selected lines of one `read` call. */
@@ -62,6 +64,7 @@ export const Config: z<Config> = z.object({
   applyPatch: z.boolean(),
   readLimit: z.number().default(READ_LIMIT),
   readAnchorLimit: z.number().default(process.env.KERN_DESKTOP === '1' ? 80 : 0),
+  readBlockMarkers: z.boolean().default(process.env.KERN_DESKTOP === '1'),
   readMaxLineLength: z.number().default(READ_MAX_LINE_LENGTH),
   readMaxBytes: z.number().default(READ_MAX_BYTES),
   readStreamMinSize: z.number().default(STREAM_MIN_SIZE),
@@ -100,6 +103,7 @@ export function apply(ctx: Context, config: Config): void {
     applyReadTool(ctx, {
       limit: resolved.readLimit,
       anchorLimit: Math.min(resolved.readLimit, resolved.readAnchorLimit),
+      blockMarkers: resolved.readBlockMarkers,
       maxLineLength: resolved.readMaxLineLength,
       maxBytes: resolved.readMaxBytes,
       streamMinSize: resolved.readStreamMinSize,

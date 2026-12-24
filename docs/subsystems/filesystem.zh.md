@@ -168,6 +168,8 @@ interface HunkApplyFailure {
   searchStart: number
   /** Original anchor or old lines, including any trailing empty line retried without its sentinel. */
   pattern: string[]
+  /** First two equally valid one-based source starts when repeated blocks are rejected. */
+  alternatives?: [number, number]
 }
 
 ```
@@ -178,6 +180,8 @@ type ApplyHunksResult =
   | { ok: true; after: string }
   | { ok: false; failure: HunkApplyFailure }
 ```
+
+在桌面端预检补丁时，如果未指定锚点，且匹配的文本块在下一个按序匹配的位置前再次出现，则拒绝该补丁。`FS_AMBIGUOUS_EDIT` 会给出前两个候选行号。请提供唯一的上下文或使用唯一的前置行作为 `@@` 锚点。拒绝后不会提交补丁中的任何操作。
 
 ## 写入与编辑守卫（提供方约定）
 
@@ -344,6 +348,8 @@ interface FsObservationActor {
 ## 读取结果（消费方 / 读取渲染）
 
 文本读取受行窗口、字节上限和后端限制约束。达到字节上限后，扫描仍会继续，但不再保留更多行，因此 `totalLines` 仍为精确值。面向模型的 `read` 工具渲染的结果纯粹是展示性的；不存在 `full`/`partial` 视图区分——授权基于新鲜度（工具发出表示目标存在的 `fs/observed` 事件，并直接携带 stat 的版本），因此任何窗口化读取在文件未变时都能授权后续的 write/edit。元数据未命中时，工具会在返回 `FS_NOT_FOUND` 前 emit 缺失观测，使后续带守卫的写入可以重新创建外部删除的目标，但不会授权 edit。拥有读取操作的执行器 `dsh-tool-fs` 实现读取窗口化并构造该结果；策略插件不执行这些操作。启用 `readAnchorLimit` 后，`offset` 也是查找的起始行。指定字面量 `anchor` 后，窗口移到预览中首个匹配的行。若文件存在但没有匹配项，则既不记录缺失，也不记录成功观察。
+
+启用 `readBlockMarkers` 后，超过 80 行的连续窗口可以用单独一行的 `[L42]` 标示文本块的起点。设置 `line_numbers: true` 可请求逐行编号。存储的行记录和版本检查保持不变。
 
 ```ts type-equiv
 /** Outcome of a bounded text read — what {@link formatReadOutput} renders. */

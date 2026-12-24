@@ -152,8 +152,14 @@ class Preflight {
           this.failurePath = operation.target.displayPath
         }
         const before = await this.content(state, operation.target)
-        const result = applyHunks(before, operation.hunks)
+        const result = applyHunks(before, operation.hunks, { rejectRepeated: process.env.KERN_DESKTOP === '1' })
         if (!result.ok) {
+          const { alternatives, hunkLineNumber } = result.failure
+          if (alternatives) {
+            return { code: 'FS_AMBIGUOUS_EDIT', hunkLine: hunkLineNumber,
+              message: `cannot patch "${operation.target.displayPath}": hunk at patch line ${hunkLineNumber} matches lines ${alternatives[0]} and ${alternatives[1]}. `
+                + 'Include unique surrounding lines or use @@ followed by a unique preceding line.' }
+          }
           const hint = !state.touched && process.env.KERN_DESKTOP === '1'
             ? inspectionHint(before, operation.hunks.find(hunk => hunk.lineNumber === result.failure.hunkLineNumber), result.failure)
             : ''

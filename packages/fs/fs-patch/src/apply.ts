@@ -1,10 +1,10 @@
 /**
  * Pure text updates following OpenAI Codex rust-v0.158.0 NormalizeToLf behavior.
- * Adapted from seek_sequence.rs and file_update.rs with structured match failures.
+ * Adapted from seek_sequence.rs and file_update.rs with structured match failures and an optional repeated-block check.
  * Copyright 2025 OpenAI. Apache-2.0 portions and modification notice: ../LICENSE.
  */
 
-import type { ApplyHunksResult, PatchHunk } from './types.ts'
+import type { ApplyHunksResult, HunkApplyFailure, PatchHunk } from './types.ts'
 
 const WHITE_SPACE = /\p{White_Space}/u
 
@@ -52,6 +52,36 @@ interface Replacement {
   start: number
   oldLength: number
   newLines: readonly string[]
+  searchStart: number
+}
+
+// Examine only the free space up to the next ordered match or its explicit anchor.
+// A later byte-identical block in that space is an equally valid edit. Do not
+// promote a weaker whitespace/punctuation match to a tie or reorder occurrences.
+function repeatedBlock(
+  lines: readonly string[], hunks: readonly PatchHunk[], replacements: readonly Replacement[],
+): HunkApplyFailure | undefined {
+  for (const [i, { start, oldLength, searchStart }] of replacements.entries()) {
+    const hunk = hunks[i]
+    if (!oldLength || !hunk || hunk.context !== undefined || hunk.isEndOfFile) continue
+    const next = replacements[i + 1]
+    const end = next && hunks[i + 1]?.context !== undefined ? next.searchStart - 1 : next?.start ?? lines.length
+    if (end <= start + oldLength) continue
+    // Match complete lines, including overlapping blocks. The intervals for
+    // ordinary ordered hunks are disjoint, so no search rescans the file tail.
+    const block = '\n' + lines.slice(start, start + oldLength).join('\n') + '\n'
+    const region = '\n' + lines.slice(start, end).join('\n') + '\n'
+    const other = region.indexOf(block, 1)
+    if (other < 0) continue
+    let secondLine = start + 1
+    for (let j = 0; j < other; j++) if (region[j] === '\n') secondLine++
+    return {
+      hunkLineNumber: hunk.lineNumber, stage: 'oldLines',
+      searchStart,
+      pattern: [...hunk.oldLines], alternatives: [start + 1, secondLine],
+    }
+  }
+  return undefined
 }
 
 /**
@@ -60,9 +90,10 @@ interface Replacement {
  * Successful nonempty output ends in LF, including initially unterminated text.
  * @param before - text normalized by the caller; CR characters receive no line-ending handling.
  * @param hunks - ordered hunks from parsePatch; EOF searches follow NormalizeToLf tail semantics.
- * @returns new text or the first unmatched hunk, without throwing for a match failure.
+ * @param options - optionally reject repeated unanchored blocks before applying any replacement.
+ * @returns new text or a structured matching failure, without throwing for a match failure.
  */
-export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
+export function applyHunks(before: string, hunks: readonly PatchHunk[], options?: { rejectRepeated?: boolean }): ApplyHunksResult {
   const original = before.split('\n')
   if (original.at(-1) === '') original.pop()
   const replacements: Replacement[] = []
@@ -77,9 +108,10 @@ export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHu
       }
       lineIndex = found + 1
     }
+    const searchStart = lineIndex
     if (hunk.oldLines.length === 0) {
       const start = original.at(-1) === '' ? original.length - 1 : original.length
-      replacements.push({ start, oldLength: 0, newLines: hunk.newLines })
+      replacements.push({ start, oldLength: 0, newLines: hunk.newLines, searchStart })
       continue
     }
 
@@ -97,10 +129,14 @@ export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHu
         failure: { hunkLineNumber: hunk.lineNumber, stage: 'oldLines', searchStart: lineIndex, pattern: [...hunk.oldLines] },
       }
     }
-    replacements.push({ start: found, oldLength: pattern.length, newLines })
+    replacements.push({ start: found, oldLength: pattern.length, newLines, searchStart })
     lineIndex = found + pattern.length
   }
 
+  if (options?.rejectRepeated) {
+    const failure = repeatedBlock(original, hunks, replacements)
+    if (failure) return { ok: false, failure }
+  }
   // Stable ordering also preserves patch order for insertions at the same source index.
   replacements.sort((left, right) => left.start - right.start)
   let lines = original

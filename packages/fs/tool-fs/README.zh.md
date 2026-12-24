@@ -45,11 +45,13 @@ kind: "package-reference"
 
 | 工具 | 参数 | 行为 |
 |---|---|---|
-| `read` | `file_path`、`offset?`、`limit?`、`anchor?` | 带行号的 UTF-8 内容与分页 footer。`offset` 从 1 开始。启用 `anchor` 时，从 `offset` 开始查找预览中包含该区分大小写的字面量的首行，并从此行返回内容。 |
+| `read` | `file_path`、`offset?`、`limit?`、`anchor?`、`line_numbers?` | 标注行位置的 UTF-8 内容与分页 footer。`offset` 从 1 开始。启用 `anchor` 时，从 `offset` 开始查找预览中包含该区分大小写的字面量的首行，并从此行返回内容。 |
 | `read_image` | `file_path` | 读取并持久保存 PNG/JPEG/WebP/GIF 源图；无扩展名路径（包括规范化附件对象路径）按文件签名识别格式；规范化可在下一次模型请求前缩小图片，因此模型无需先创建缩略图 |
 | `write` | `file_path`、`content` | 创建或完整替换文件；有策略插件时，覆盖要求先在未变版本上执行 `read`，创建不需要 |
 | `edit` | `file_path`、`old_string`、`new_string`、`replace_all?`、`line_range?` | 字面量替换，除非 `replace_all` 为 true 否则要求唯一匹配；有策略插件时，要求先执行 `read` 且文件未变 |
 | `apply_patch` | `input`，以及可用时的沙箱提权字段 | 新增/更新/删除/移动，整份预检后顺序执行并保留已知部分效果 |
+
+Kern++ 桌面端在预检时会拒绝在当前搜索区间有两处完全相同匹配的无锚点补丁块，写入前会报告两个候选起始行。请在该块中加入能区分位置的相邻原文，或用 `@@ text` 指定唯一的前置行。
 
 启用范围编辑后，可以用 `line_range: "12-36"` 替换第 12 至 36 行。`old_string` 只写首尾完整行，中间用一个换行符分隔，保留缩进。两行均不可为空白行。如果调用方改为在 `old_string` 中提供整个原始文本块，其内容必须与该范围内的每一行完全一致。新文本不含末行后的换行符。仅支持在同一本地会话中最近一次对该文件的 `read` 完整显示的至少三行。每个会话在内存中保存最多八个文件的读取窗口，退出时丢弃。不会额外发送或保存副本，原始读取结果仍在会话历史中。该操作始终要求版本一致且原文唯一，不允许 `replace_all` 或提权。文件变化、窗口被替换或重启后，请重新读取。
 
@@ -69,6 +71,7 @@ kind: "package-reference"
 | `applyPatch` | `edit` 的值 | 注册 `apply_patch` 及其提示 |
 | `readLimit` | `2000` | 普通读取的默认行数，也是所有读取的行数上限 |
 | `readAnchorLimit` | Kern++ 桌面端为 `80`，其他环境为 `0` | 从字面量匹配行开始读取的默认行数，不超过 `readLimit`。设为 `0` 时，schema 中不包含此参数。 |
+| `readBlockMarkers` | 仅 Kern++ 桌面端默认为 `true` | 当返回的行数超过 80 时，`[L42]` 单独成行，表示下一行是文件第 42 行。使用 `line_numbers: true` 可逐行编号。此选项不改变源代码、读取上限、界面中的行号或编辑检查。 |
 | `readMaxLineLength` | `2000` | 每行截断前保留的字符数 |
 | `readMaxBytes` | `51200` | 一次 `read` 调用所选行的字节上限；溢出时以「已达上限」footer 结束窗口 |
 | `readStreamMinSize` | `10485760` | 大于等于该大小或大小未知的文件采用流式读取，而不是整体加载到内存 |

@@ -946,6 +946,42 @@ describe('read caps are plugin config', () => {
     return { ctx, fs: ctx.fs as FakeFs }
   }
 
+  it('marks long windows without losing a line, changing the UI or weakening range edits', async () => {
+    const { ctx, fs } = await setupWith({ readBlockMarkers: true, editReadRanges: true, readStreamMinSize: 1 })
+    const agent = { session: { header: {} } }
+    const source = Array.from({ length: 101 }, (_, i) => i === 28 ? '' : '  λ' + String(i + 1))
+    fs.files.set('key:a', source.join('\n'))
+    const args = { file_path: 'a', offset: 5, limit: 90 }
+    const result = await call(ctx, 'read', args, agent)
+    const body = text(result).split('<content>\n')[1]!.split('\n\n(Showing')[0]!.split('\n')
+    expect(body.filter(line => /^\[L\d+\]$/u.test(line))).toEqual(['[L5]', '[L30]', '[L70]'])
+    expect(body.filter(line => !/^\[L\d+\]$/u.test(line))).toEqual(source.slice(4, 94))
+    expect(text(result)).toContain('Showing lines 5-94 of 101. Use offset=95')
+    expect(ctx.tools.get('read')?.presentResult?.(args, result)).toMatchObject({
+      card: 'read', lines: source.slice(4, 94).map((text, i) => ({ number: i + 5, text })),
+    })
+    const edit = { file_path: 'a', line_range: '23-32', old_string: '  λ23\n  λ32', new_string: 'changed' }
+    expect((await call(ctx, 'edit', { ...edit, line_range: '23-33' }, agent)).isError).toBe(true)
+    expect(fs.editIntents).toEqual([])
+    expect((await call(ctx, 'edit', edit, agent)).isError).toBe(false)
+    expect(fs.files.get('key:a')).toBe([...source.slice(0, 22), 'changed', ...source.slice(32)].join('\n'))
+    expect(fs.editIntents).toEqual([{ version: 'v1' }])
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps dense numbers on demand, on short reads and where labels would be ambiguous', async () => {
+    const { ctx, fs } = await setupWith({ readBlockMarkers: true })
+    const args = { file_path: 'a' }
+    const lines = Array.from({ length: 81 }, () => 'a')
+    fs.files.set('key:a', lines.join('\r\n'))
+    expect(text(await call(ctx, 'read', args))).toContain('[L1]\na\na')
+    expect(text(await call(ctx, 'read', { ...args, limit: 80 }))).toContain('79: a\n80: a')
+    expect(text(await call(ctx, 'read', { ...args, line_numbers: true }))).toContain('80: a\n81: a')
+    fs.files.set('key:a', [...lines, '  [L19]'].join('\n'))
+    expect(text(await call(ctx, 'read', args))).toContain('81: a\n82:   [L19]')
+    await ctx.fiber.dispose()
+  })
+
   it('returns a small window from a literal match with real line numbers and a normal continuation', async () => {
     const { ctx, fs } = await setupWith({ readAnchorLimit: 2, readStreamMinSize: 1 })
     fs.files.set('key:a.txt', 'early\nfoo\nbar\nbaz\nlast')

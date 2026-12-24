@@ -14,6 +14,35 @@ function update(...body: string[]): PatchHunk[] {
 }
 
 describe('applyHunks', () => {
+  it('can reject a repeated unanchored block without changing first-match callers', () => {
+    const source = 'first\n  return x\n\nsecond\n  return x\n'
+    const hunks = update('-  return x', '+  return y')
+    expect(applyHunks(source, hunks)).toEqual({ ok: true, after: source.replace('x', 'y') })
+    expect(applyHunks(source, hunks, { rejectRepeated: true })).toMatchObject({
+      ok: false, failure: { stage: 'oldLines', alternatives: [2, 5] },
+    })
+    for (const body of [
+      ['@@ second', '-  return x', '+  return y'],
+      [' second', '-  return x', '+  return y'],
+      ['-  return x', '+  return y', '*** End of File'],
+    ]) expect(applyHunks(source, update(...body), { rejectRepeated: true }))
+      .toEqual({ ok: true, after: 'first\n  return x\n\nsecond\n  return y\n' })
+  })
+
+  it('checks whole blocks, including overlapping starts, within the surrounding hunk order', () => {
+    const strict = { rejectRepeated: true }
+    const two = update('-x', '+first', '@@', '-x', '+second')
+    expect(applyHunks('x\nx\n', two, strict)).toEqual({ ok: true, after: 'first\nsecond\n' })
+    expect(applyHunks('x\nx\nx\n', two, strict)).toMatchObject({ ok: false, failure: { alternatives: [2, 3] } })
+    expect(applyHunks('x\nx\nx\n', update('-x', '-x', '+y'), strict))
+      .toMatchObject({ ok: false, failure: { alternatives: [1, 2] } })
+    expect(applyHunks('x\nkey\nx\nz\n', update('-x', '+y', '@@ key', '-z', '+w'), strict))
+      .toEqual({ ok: true, after: 'y\nkey\nx\nw\n' })
+    expect(applyHunks('x\nx\ntwo\n', update('-x', '+one', ' x'), strict))
+      .toEqual({ ok: true, after: 'one\nx\ntwo\n' })
+    expect(applyHunks('aa\n a\na\n', update('-a', '+b'), strict)).toEqual({ ok: true, after: 'aa\n a\nb\n' })
+  })
+
   it.each([
     // Upstream: test_multiple_update_chunks_apply_to_single_file; test_unified_diff.
     { name: 'multiple hunks search the original text', before: 'foo\nbar\nbaz\nqux\n', body: ['@@', ' foo', '-bar', '+BAR', '@@', ' baz', '-qux', '+QUX'], after: 'foo\nBAR\nbaz\nQUX\n' },

@@ -15,6 +15,7 @@
   name: '@deepseek-ai/dsh-tool-fs'
   config:
     readAnchorLimit: 80
+    readBlockMarkers: true
     editReadRanges: true
 
 - id: tool-fs-search

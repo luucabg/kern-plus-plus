@@ -9,8 +9,8 @@
   en: 1e55f1c74f0ade3f
   zh: faecf389a2fb0a93
 /filesystem/patch-syntax-records:
-  en: 3ab3a02918d41178
-  zh: 78ff80be8599ba43
+  en: 4bc2bc5d71cece22
+  zh: a73bac2283baecd8
 /filesystem/write-and-edit-guards-provider-contract:
   en: 375198363fbe34b7
   zh: 1732e208d8fb9523
@@ -21,8 +21,8 @@
   en: a23c12fc81bb4786
   zh: 9dc12d18f9c97e6a
 /filesystem/read-outcome-consumer-read-rendering:
-  en: 6ba52f9b1c460c12
-  zh: 7aba1f2ff945f3dc
+  en: 41df100cf57fa39d
+  zh: e5f7d176daf4d072
 /filesystem/observed-file-state-policy-plugin:
   en: cfa56ed5d1eb2ff9
   zh: 04be764f3dc8a48c

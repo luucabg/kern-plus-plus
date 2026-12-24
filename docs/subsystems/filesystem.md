@@ -168,6 +168,8 @@ interface HunkApplyFailure {
   searchStart: number
   /** Original anchor or old lines, including any trailing empty line retried without its sentinel. */
   pattern: string[]
+  /** First two equally valid one-based source starts when repeated blocks are rejected. */
+  alternatives?: [number, number]
 }
 
 ```
@@ -178,6 +180,8 @@ type ApplyHunksResult =
   | { ok: true; after: string }
   | { ok: false; failure: HunkApplyFailure }
 ```
+
+Desktop patch preflight rejects an unanchored hunk if the matched block occurs again before the next ordered match. `FS_AMBIGUOUS_EDIT` names the first two candidate lines. Include unique surrounding lines or a unique preceding `@@` anchor. No operation in the patch is committed on refusal.
 
 ## Write and edit guards (provider contract)
 
@@ -344,6 +348,8 @@ interface FsObservationActor {
 ## Read outcome (consumer / read rendering)
 
 A text read is bounded by line window, byte cap, and backend limits. After the byte cap is reached, scanning continues without retaining more lines so `totalLines` remains exact. The result the model-facing `read` tool renders is purely presentational; there is no `full`/`partial` view — authorization is freshness-based (the tool emits a present `fs/observed` directly with the stat's version), so any windowed read can authorize a later write/edit when the file is unchanged. A metadata miss emits an absent observation before the tool returns `FS_NOT_FOUND`, allowing a later guarded write to recreate an externally deleted target without authorizing edit. `dsh-tool-fs`, the executor that owns the read, implements read windowing and constructs this result; the policy plugin does not. With `readAnchorLimit` enabled, `offset` is also the first line to search. A literal `anchor` shifts the window to the first matching preview. A miss on an existing file records neither absence nor a successful observation.
+
+With `readBlockMarkers` enabled, a contiguous window longer than 80 lines can use `[L42]` on a separate line to mark the start of a block. `line_numbers: true` requests dense numbering. The stored line records and version checks stay the same.
 
 ```ts type-equiv
 /** Outcome of a bounded text read — what {@link formatReadOutput} renders. */

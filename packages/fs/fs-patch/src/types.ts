@@ -46,6 +46,8 @@ export interface HunkApplyFailure {
   searchStart: number
   /** Original anchor or old lines, including any trailing empty line retried without its sentinel. */
   pattern: string[]
+  /** First two equally valid one-based source starts when repeated blocks are rejected. */
+  alternatives?: [number, number]
 }
 
 /** Complete new text or a match failure; failures contain no partially updated text. */

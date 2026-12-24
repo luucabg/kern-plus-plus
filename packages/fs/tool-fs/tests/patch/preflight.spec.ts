@@ -7,6 +7,26 @@ import type { FsErrorCode } from '@deepseek-ai/dsh-fs'
 import { expect, it, vi } from 'vitest'
 import { add, move, patch, remove, setup, update } from './harness.ts'
 
+it('returns candidate lines without exposing source or applying sibling operations on desktop', async () => {
+  const t = await setup()
+  const original = 'private first\nold\nprivate second\nold\n'
+  await t.file('a', original)
+  vi.stubEnv('KERN_DESKTOP', '1')
+  try {
+    const outcome = await t.run(patch(add('created'), update('a')))
+    expect(outcome).toMatchObject({ phase: 'preflight', refusals: [{
+      failure: { code: 'FS_AMBIGUOUS_EDIT', hunkLine: 5 },
+    }] })
+    expect(JSON.stringify(outcome)).toContain('lines 2 and 4')
+    expect(JSON.stringify(outcome)).not.toContain('private')
+    expect(t.observations).toEqual([])
+    expect(await t.bytes('a')).toBe(original)
+    await expect(t.bytes('created')).rejects.toMatchObject({ code: 'ENOENT' })
+    await t.run(patch('*** Update File: a\n@@ private second\n-old\n+new'))
+    expect(await t.bytes('a')).toBe('private first\nold\nprivate second\nnew\n')
+  } finally { vi.unstubAllEnvs() }
+})
+
 it('reports syntax errors before resolving paths', async () => {
   const t = await setup()
   const resolve = vi.spyOn(t.fs, 'resolve')
