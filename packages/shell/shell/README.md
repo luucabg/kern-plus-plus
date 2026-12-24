@@ -37,6 +37,8 @@ const result = await execution.result()
 console.log(result.exitCode, result.stdout.text)
 ```
 
+On Kern++ desktop, the `bash` and `pwsh` foreground renderers use `inspectTestReport`. It flags recognizable pytest, unittest, Node and Rust failure summaries even when the shell exits successfully. A numbered reference can replace an exact repetition of a pytest stack in one stdout. The executor result and exit code stay intact. Interrupted, truncated and marker-conflicting output bypasses this processing.
+
 ### Background processes
 
 Resolve the request with `onExpiry: 'none'` and await `execute` for the prepared handle: no deadline is armed, and the process runs until killed or finished. Read output incrementally with `readOutput()` — consecutive reads never repeat output, and lossy reads point at full-stream spill files. Terminate the provider-managed range with `kill()` (returns `false` once the direct command has finished) and await `done` for direct-command settlement. Job ids, ownership, polling, and notices belong to the generic `ctx.jobs` runtime, where the tool layer registers the handle. `ShellProcess.observed` exposes non-consuming offset readers over the same captured streams — for observers independent of the consuming cursor, such as the job registry's pull sources — including the `spawn failed: …` note a rejected spawn leaves on stderr.
@@ -119,7 +121,7 @@ Read these pages when the seam contract is not enough. They move from the shared
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-bash`, which turns executor output and sandbox facts into guidance and retained tool-result tokens.
+Indirectly, through `dsh-tool-bash` and `dsh-tool-pwsh`, which turn executor output and sandbox facts into model-visible tool results.
 
 #### KV Cache effect
 

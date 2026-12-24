@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tool-bash/render
  */
 
+import { inspectTestReport } from '@deepseek-ai/dsh-shell'
 import type { ShellRunResult, ShellSandboxInfo, CollectedOutput } from '@deepseek-ai/dsh-shell'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
@@ -30,7 +31,8 @@ export function renderResult(
   result: ShellRunResult & { stopped?: string },
   escalationModes: readonly SandboxMode[] = [],
 ): string {
-  const out = streamText(result.stdout)
+  const report = process.env.KERN_DESKTOP === '1' ? inspectTestReport(result) : undefined
+  const out = report?.stdout ?? streamText(result.stdout)
   const err = streamText(result.stderr)
 
   let body = out
@@ -42,6 +44,7 @@ export function renderResult(
   if (body.length === 0) body = '(no output)'
 
   const markers: string[] = []
+  if (report?.notice) markers.push(report.notice)
   // Keep the exit marker last because parseExitStatus anchors there.
   if (result.sandbox?.denied) {
     markers.push(sandboxDenialMarker(result.sandbox.mode))

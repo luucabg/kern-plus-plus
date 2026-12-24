@@ -27,6 +27,7 @@ export type {
   ShellProgram,
 } from './types.ts'
 export { parseExitStatus } from './render.ts'
+export { inspectTestReport } from './test-report.ts'
 export type { ParsedExitStatus } from './render.ts'
 
 declare module '@deepseek-ai/cordis' {

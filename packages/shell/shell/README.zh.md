@@ -37,6 +37,8 @@ const result = await execution.result()
 console.log(result.exitCode, result.stdout.text)
 ```
 
+在 Kern++ 桌面端，`bash` 和 `pwsh` 的前台渲染器调用 `inspectTestReport`。它可标出成功退出但仍含 pytest、unittest、Node 或 Rust 测试失败摘要的文本，并用编号引用同一份 pytest 标准输出中完全重复的堆栈帧。原始执行结果和退出码保持不变。中断、截断或包含保留标记的输出不做此处理。
+
 ### 后台进程
 
 以 `onExpiry: 'none'` 解析请求并保留句柄：不布置任何 deadline，进程一直跑到被 kill 或自行结束。用 `readOutput()` 增量读取输出——连续读取绝不会重复交付，有损读取会指向完整流的 spill 文件。用 `kill()` 终止由提供方管理的进程范围（直接命令结束后返回 `false`），并等待 `done` 完成直接命令结算。job id、所有权、轮询与通知属于通用 `ctx.jobs` 运行时，工具层会把句柄注册进去。`ShellProcess.observed` 在同一份捕获流上暴露非消费的偏移读取器——供独立于消费游标的观察者使用，例如任务注册表的拉取源——包括被拒绝的 spawn 留在 stderr 上的 `spawn failed: …` 提示。
@@ -119,7 +121,7 @@ seam 本身不是执行器：每个组合只挂载一个提供方，工具即可
 <a id="model-experience"></a>
 ## 模型体验
 
-通过 `dsh-tool-bash` 间接影响；该工具会将执行器输出与沙箱事实转为指引和保留的工具结果 token。
+通过 `dsh-tool-bash` 和 `dsh-tool-pwsh` 间接影响，两者都把执行结果和沙箱信息转换为模型可见的工具结果。
 
 #### KV Cache 影响
 

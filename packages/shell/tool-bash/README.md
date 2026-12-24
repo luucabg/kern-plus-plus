@@ -138,6 +138,8 @@ The tool resolves the workdir before `ctx.shell.resolve()` runs: an explicit rel
 
 The result text is stdout, then a marked `[stderr]` section, then conditional markers: truncation notice, sandbox denial (plus the same-turn escalation hint when the composition advertises escalation), timeout, signal, and exit code — each on its own line. The exit marker doubles as the UI card's exit-status pill: the shared `parseExitStatus` from `dsh-shell` consumes it from the output body, so replay shows the pill without duplicating the marker.
 
+Kern++ desktop adds an advisory if a shell command exits successfully but its output reports failed tests. Repeated pytest frames can refer to an identical earlier block in the same complete output. Every exception and the actual exit status remain visible.
+
 </details>
 
 -----

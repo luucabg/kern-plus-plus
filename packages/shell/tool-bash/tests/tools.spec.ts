@@ -1167,6 +1167,23 @@ describe('renderResult', () => {
       .toBe('[stderr]\nerr\n')
   })
 
+  it('keeps shell exit 0 and points out failed tests inside a compound command', () => {
+    const stdout = 'TAP version 13\n# tests 3\n# pass 2\n# fail 1\nDone\n'
+    const sample = { ...base, stdout: { text: stdout, truncated: false } }
+    vi.stubEnv('KERN_DESKTOP', '1')
+    try {
+      const result = renderResult(sample)
+      expect(result).toContain('Test failures reported despite shell exit 0')
+      expect(result.startsWith(stdout)).toBe(true)
+      expect(result).not.toContain('[exit code:')
+      expect(renderResult({ ...sample, stdout: { text: stdout.replace('fail 1', 'fail 0'), truncated: false } }))
+        .toBe(stdout.replace('fail 1', 'fail 0'))
+      expect(renderResult({ ...sample, exitCode: 1 })).toBe(stdout + '[exit code: 1]')
+      vi.stubEnv('KERN_DESKTOP', '0')
+      expect(renderResult(sample)).toBe(stdout)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('adds a separator when stdout does not end with a newline', () => {
     expect(renderResult({
       ...base,

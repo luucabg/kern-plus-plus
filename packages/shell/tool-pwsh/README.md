@@ -103,6 +103,8 @@ This section explains the design decisions behind the tool and points at the cod
 
 The renderer shares the bash tool's structure and the `parseExitStatus` marker contract from `dsh-shell`: a clean exit (0, no signal) produces no marker; the UI card consumes the exit marker as its exit-status pill. Windows forced termination settles as exit 1 without a signal, so `[killed by signal: …]` is POSIX-only there. The `tool:pwsh` prompt section (first-party order 1010) teaches the exit-marker convention and the Windows exit-1-after-interruption reading.
 
+Kern++ desktop flags a test failure summary alongside a zero exit so the agent can check each run separately. Within one pytest report, repeated frames may refer to the first identical block. All exceptions and assertion differences remain visible. The tool distinguishes a denied temporary fixture setup in the workspace sandbox from an assertion failure. It never retries or expands permissions in response.
+
 </details>
 
 -----

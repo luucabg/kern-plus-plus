@@ -141,7 +141,8 @@ function pwshDescription(windowsSandbox: boolean): string {
     // Keep platform-specific recovery advice next to the command schema. The system prompt
     // already explains interrupted commands and the exit markers.
     return 'Execute a PowerShell command in fresh `pwsh -Command`. Provide `description` before `command` in the arguments. Use `workdir`, Windows paths and `$env:NAME`. `$env:DSH_*` describes the harness. Protect automatic names (`$home` is `$HOME`). '
-      + 'Before moving or deleting, verify the resolved absolute target. Output shows stdout/stderr tails with full paths when saved. Check each native exit immediately. Use `exit $LASTEXITCODE` to preserve its exact code. '
+      + 'Use a focused probe to resolve uncertain behavior. Check the requested change and a boundary or regression case. '
+      + 'Before moving or deleting, verify the resolved absolute target. Output shows stdout/stderr tails with full paths when saved. To stop at a failed native check, follow it with `if ($LASTEXITCODE) { exit $LASTEXITCODE }`. '
       + 'File sandbox denial is policy. Stop and do not retry another way. Request approval for the exact command only if needed. Never weaken permissions or relax existing tests. '
       + 'Read-only uses ConstrainedLanguage. Prefer cmdlets, core types and -f, avoiding non-core .NET calls, COM, reflection and Add-Type. workspace-write uses FullLanguage subject to host policy. '
       + 'Confined Node spawn, spawnSync and exec with piped stdio can fail with EPERM. Check result.error before interpreting a null status. PowerShell pipelines work. For new probes, inherit or ignore stdio or capture via temporary file descriptors in workspace-write. '

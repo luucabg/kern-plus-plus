@@ -686,6 +686,8 @@ describe('sandbox escalation through ctx.approval', () => {
       const text = ctx.tools.getAll().find(item => item.name === 'pwsh')!.description
       expect(text).toContain('--test-isolation=none')
       expect(text).toContain('exit $LASTEXITCODE')
+      expect(text).toContain('if ($LASTEXITCODE) { exit $LASTEXITCODE }')
+      expect(text).toContain('Use a focused probe to resolve uncertain behavior.')
       expect(text).toContain('spawnSync')
       expect(text).toContain('result.error')
       expect(text).toContain('file descriptors')
@@ -1225,6 +1227,49 @@ describe('renderPwshResult sandbox markers', () => {
     stdout: { text: 'out\n', truncated: false },
     stderr: { text: '', truncated: false },
   }
+
+  it('distinguishes pytest setup errors from assertions when a later command passed', () => {
+    const frames = '    def getbasetemp():\r\n' + '        step()\r\n'.repeat(60)
+      + '>       make_directory()\r\nlib\\_pytest\\tmpdir.py:190: in getbasetemp\r\n'
+    const traces = [1, 2, 3, 4].map(i => '____ ERROR at setup of test_' + String(i) + ' ____\r\n'
+      + 'func = ' + String(i) + '\r\n' + (i === 3 ? frames.replace('190', '200') : frames)
+      + 'E       PermissionError: [WinError 5] directory ' + String(i) + '\r\n').join('')
+    const failures = '==== FAILURES ====\r\n____ test_calc ____\r\n>   assert x == 2\r\nE   assert 1 == 2\r\n'
+      + '==== short test summary info ====\r\nFAILED test_math.py::test_calc - assert 1 == 2\r\n'
+      + '1 failed, 4 errors in 1.20s\r\n2 passed in 0.02s\r\n'
+    const stdout = traces + failures
+    const sample = { ...base, exitCode: 0, stdout: { text: stdout, truncated: false },
+      sandbox: { mode: 'workspace-write' as const, denied: false, enforcement: 'partial' as const } }
+    vi.stubEnv('KERN_DESKTOP', '1')
+    try {
+      const rendered = renderPwshResult(sample)
+      expect(rendered).toContain('Test failures reported despite shell exit 0')
+      expect(rendered).toContain('pytest temporary directory setup')
+      expect(rendered).not.toContain('[exit code:')
+      expect(rendered).toContain(failures)
+      expect(rendered).toContain('tmpdir.py:200')
+      expect(rendered.match(/PermissionError: /gu)).toHaveLength(4)
+      expect(rendered.match(/same pytest frames 1/gu)).toHaveLength(2)
+      expect(rendered.replace('[Kern++ pytest frames 1]\n', '').replace('[Kern++ end frames 1]\n', '')
+        .replaceAll('[Kern++ same pytest frames 1]\n', frames)).toContain(stdout)
+      expect(sample.stdout.text).toBe(stdout)
+      const error = renderPwshResult({ ...sample, exitCode: 1 })
+      expect(error.endsWith('[exit code: 1]')).toBe(true)
+      expect(error).not.toContain('shell exit 0')
+      expect(renderPwshResult({ ...sample, sandbox: { ...sample.sandbox, mode: 'read-only' } }))
+        .not.toContain('pytest temporary directory setup')
+      const collision = '[Kern++ same pytest frames 1]\n' + stdout
+      expect(renderPwshResult({ ...sample, stdout: { text: collision, truncated: false } })).toBe(collision)
+      for (const changed of [{ timedOut: true }, { stopped: 'cancelled' }, { signal: 'SIGTERM' },
+        { stdout: { text: stdout, truncated: true, spillPath: 'trace.log' } }]) {
+        const observed = renderPwshResult({ ...sample, ...changed })
+        expect(observed).toContain(stdout)
+        expect(observed).not.toContain('[Kern++')
+      }
+      vi.stubEnv('KERN_DESKTOP', '0')
+      expect(renderPwshResult(sample)).toBe(stdout)
+    } finally { vi.unstubAllEnvs() }
+  })
 
   it('references only identical Python stacks on desktop, preserving every exception, status and raw result', () => {
     const stack = 'Traceback (most recent call last):\r\n'

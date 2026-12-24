@@ -10,6 +10,7 @@
  * @module @deepseek-ai/dsh-tool-pwsh/render
  */
 
+import { inspectTestReport } from '@deepseek-ai/dsh-shell'
 import type { ShellSandboxInfo, CollectedOutput } from '@deepseek-ai/dsh-shell'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sandbox'
@@ -97,7 +98,8 @@ export function renderPwshResult(
   result: RenderablePwshResult,
   escalationModes: readonly SandboxMode[] = [],
 ): string {
-  const out = streamText(result.stdout)
+  const report = process.env.KERN_DESKTOP === '1' ? inspectTestReport(result) : undefined
+  const out = report?.stdout ?? streamText(result.stdout)
   const err = process.env.KERN_DESKTOP === '1' && result.exitCode && !result.stderr.truncated
     ? repeatedStacks(result.stderr.text) : streamText(result.stderr)
 
@@ -110,6 +112,7 @@ export function renderPwshResult(
   if (body.length === 0) body = '(no output)'
 
   const markers: string[] = []
+  if (report?.notice) markers.push(report.notice)
   if (failedTempDirectory(result)) {
     markers.push('[Kern++: Python temporary directory access failed. Check the first exception before cleanup. '
       + 'Changing the parent with TemporaryDirectory(dir=...) may recreate the same private permissions. '
