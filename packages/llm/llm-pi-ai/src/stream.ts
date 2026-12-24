@@ -16,7 +16,7 @@ import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage a
 import { toPiReplayState } from './replay.ts'
 
 /**
- * Map pi-ai usage (reasoning folded into output by pi-ai).
+ * Map pi-ai usage. Reasoning is a subset of output and never increases the total.
  * @param usage - cumulative usage from the terminal pi-ai event.
  * @returns harness counts with pi-ai's exact total; cache fields appear only
  *   when non-zero (pi-ai reports zeros, not absence).
@@ -26,6 +26,9 @@ export function mapUsage(usage: PiUsage): TokenUsage {
     inputTokens: usage.input,
     outputTokens: usage.output,
     totalTokens: usage.totalTokens,
+    // Some pi-ai transports use zero when a gateway omits the split. Don't imply that no reasoning occurred.
+    ...usage.reasoning !== undefined && Number.isSafeInteger(usage.reasoning) && usage.reasoning > 0 && usage.reasoning <= usage.output
+      ? { reasoningTokens: usage.reasoning } : {},
     ...usage.cacheRead > 0 ? { cacheReadTokens: usage.cacheRead } : {},
     ...usage.cacheWrite > 0 ? { cacheWriteTokens: usage.cacheWrite } : {},
   }

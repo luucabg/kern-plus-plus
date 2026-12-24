@@ -4,6 +4,7 @@ type WireAssistant = {
   role?: string
   tool_calls?: { id?: string }[]
   reasoning?: unknown
+  reasoning_text?: unknown
   reasoning_content?: unknown
   reasoning_details?: unknown
   reasoning_opaque?: unknown
@@ -16,7 +17,7 @@ type WireAssistant = {
  * @param context - request history filtered for the selected route.
  * @param provider - destination provider.
  * @param model - exact destination model.
- * @returns a payload transformation scoped to unambiguous tool calls on this route.
+ * @returns a transformation for tool calls and plain aliases emitted on the same assistant message.
  */
 export function deepSeekToolReplay(context: PiContext, provider: string, model: string): (payload: unknown) => unknown {
   const traces = new Map<string, string | undefined>()
@@ -35,14 +36,22 @@ export function deepSeekToolReplay(context: PiContext, provider: string, model: 
   }
   return (payload: unknown): unknown => {
     const body = payload as { messages?: WireAssistant[] }
-    if (!Array.isArray(body.messages) || !traces.size) return payload
+    if (!Array.isArray(body.messages)) return payload
     const messages = body.messages.map((message) => {
-      if (message.role !== 'assistant' || !message.tool_calls?.length || message.reasoning_opaque !== undefined
-        || message.reasoning_details !== undefined) return message
-      const trace = traces.get(JSON.stringify(message.tool_calls.map(call => call.id)))
+      if (message.role !== 'assistant' || message.reasoning_opaque !== undefined || message.reasoning_details !== undefined) return message
+      let trace: string | undefined
+      if (message.tool_calls?.length) {
+        trace = traces.get(JSON.stringify(message.tool_calls.map(call => call.id)))
+      } else if (context.tools?.length && message.reasoning_content === '') {
+        // With no call id, only normalize the plain field already emitted on this exact message.
+        // Leave gateways that do not require a canonical field and conflicting aliases alone.
+        const alias = message.reasoning ?? message.reasoning_text
+        if (typeof alias === 'string' && (message.reasoning === undefined || message.reasoning_text === undefined)) trace = alias
+      }
       if (!trace || message.reasoning_content === trace) return message
       const repaired = { ...message, reasoning_content: trace }
       if (repaired.reasoning === trace) delete repaired.reasoning
+      if (repaired.reasoning_text === trace) delete repaired.reasoning_text
       return repaired
     })
     return { ...body, messages }

@@ -145,6 +145,41 @@ it('replays indexed reasoning details after a signature-only Chat Completions de
   }))
 })
 
+it.each(['reasoning', 'reasoning_text'])('normalizes %s on a completed DeepSeek turn before the next tool-enabled request', async (field) => {
+  vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'fixture-key')
+  const api = 'openai-completions'
+  const source = await mockServer([{ events: [
+    ...['kept ', 'exactly'].map(part => JSON.stringify({ choices: [{ index: 0, delta: { [field]: part } }] })),
+    ...frames(api),
+  ] }, { events: frames(api) }, { events: frames(api) }])
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(LlmRuntime)
+  const model = {
+    reasoningEfforts: { medium: 'medium' },
+    compat: { thinkingFormat: 'deepseek', requiresThinkingAsText: false, requiresReasoningContentOnAssistantMessages: true },
+  } as const
+  await ctx.plugin(LlmPiAi, { providers: {
+    gateway: {
+      api, baseURL: source.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', reasoning: 'medium',
+      models: [{ id: 'flash', ...model }, { id: 'other', ...model }],
+    },
+  } })
+  const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Check the order.' }] })
+  const options = { provider: 'gateway', model: 'flash', tools: [tool] }
+  const first = await assemble(ctx, { ...options, messages: [prompt] })
+  expect(first.finish).toEqual({ kind: 'stop' })
+  const saved = JSON.stringify([prompt, first.message, prompt])
+  const messages = JSON.parse(saved) as Message[]
+  await assemble(ctx, { ...options, model: 'other', messages })
+  expect(JSON.stringify(wireHistory(source.requests[1], api))).not.toContain('kept exactly')
+  await assemble(ctx, { ...options, messages })
+  const previous = wireHistory(source.requests[2], api).find(message => (message as { role: string }).role === 'assistant')
+  expect(previous).toMatchObject({ content: 'reply', reasoning_content: 'kept exactly' })
+  expect(previous).not.toHaveProperty(field)
+  expect(JSON.stringify(messages)).toEqual(saved)
+})
+
 it('withholds native state if a custom profile points at a different server after restart', async () => {
   vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'fixture-key')
   const api = 'openai-completions'

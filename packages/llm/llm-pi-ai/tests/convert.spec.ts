@@ -1153,6 +1153,16 @@ describe('mapStopReason / mapUsage', () => {
     })
   })
 
+  it('keeps reported reasoning as an output breakdown without adding it to the total', () => {
+    const base = usage(10, 5, 8, 2)
+    expect(mapUsage({ ...base, reasoning: 3 })).toEqual({
+      inputTokens: 10, outputTokens: 5, cacheReadTokens: 8, cacheWriteTokens: 2, totalTokens: 25, reasoningTokens: 3,
+    })
+    for (const reasoning of [0, -1, 1.5, 6, Number.NaN]) {
+      expect(mapUsage({ ...base, reasoning })).toEqual(mapUsage(base))
+    }
+  })
+
   it('maps cache fields only when nonzero', () => {
     expect(mapUsage(usage(10, 5, 8, 2))).toEqual({
       inputTokens: 10,
