@@ -440,7 +440,8 @@ export class PiAiAdapter extends LlmAdapter {
     // mid-request builds a separate snapshot, so this request finishes under
     // the one it started with and the next call picks up the new one.
     const profile = this.profileOf(snapshot, options.provider)
-    const plan = profile.chatGPTOnly ? await snapshot.chatGPT?.list(options.signal) : undefined
+    const chatGPT = profile.chatGPTOnly ? snapshot.chatGPT : undefined
+    const plan = chatGPT ? await chatGPT.list(options.signal) : undefined
     const model = this.modelOf(snapshot, options.provider, options.model, plan)
     const updates = conversationUpdates(model)
     // pi-ai collapses Anthropic tool updates without an initially active declaration.
@@ -504,16 +505,20 @@ export class PiAiAdapter extends LlmAdapter {
       // The last response decides: pi-ai reports each one, and a call it
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
+      // The control used to request effort and the field expected on the next turn are independent.
+      const compat = model.api === 'openai-completions' ? (model as Model<'openai-completions'>).compat : undefined
+      const replay = compat?.thinkingFormat === 'deepseek' ? 'deepseek'
+        : compat?.requiresReasoningContentOnAssistantMessages === true && compat.requiresThinkingAsText === false ? 'alias'
+          : undefined
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
-        ...plan && snapshot.chatGPT ? {
+        ...plan && chatGPT ? {
           transformHeaders: async (headers: Record<string, string | null>) => {
-            await snapshot.chatGPT!.assertCurrent(plan)
+            await chatGPT.assertCurrent(plan)
             return headers
           },
         } : {},
-        ...model.api === 'openai-completions' && (model as Model<'openai-completions'>).compat?.thinkingFormat === 'deepseek'
-          ? { onPayload: deepSeekToolReplay(context, model.provider, model.id) } : {},
+        ...replay === undefined ? {} : { onPayload: deepSeekToolReplay(context, model.provider, model.id, replay) },
         onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },

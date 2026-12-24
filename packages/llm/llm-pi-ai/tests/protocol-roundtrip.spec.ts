@@ -59,14 +59,16 @@ function anthropicFrames(tools: boolean): ReturnType<typeof anthropicFrame>[] {
   ]
 }
 
-function frames(api: Api, tools = false): (string | ReturnType<typeof anthropicFrame>)[] {
+function frames(
+  api: Api, tools = false, field: 'reasoning_content' | 'reasoning' | 'reasoning_text' = 'reasoning_content',
+): (string | ReturnType<typeof anthropicFrame>)[] {
   if (api === 'openai-responses') return responsesFrames(tools)
   if (api === 'anthropic-messages') return anthropicFrames(tools)
   return [
     JSON.stringify({ choices: [{ index: 0, delta: {
       role: 'assistant', content: tools ? 'source text' : 'reply',
       ...tools ? {
-        reasoning_content: 'source reasoning',
+        [field]: 'source reasoning',
         tool_calls: [0, 1].map(index => ({
           index, id: `call_${index}`, type: 'function', function: { name: 'lookup', arguments: JSON.stringify({ key: index }) },
           // Gemini's OpenAI-compatible endpoints sign only the first call of each step.
@@ -177,6 +179,51 @@ it.each(['reasoning', 'reasoning_text'])('normalizes %s on a completed DeepSeek 
   const previous = wireHistory(source.requests[2], api).find(message => (message as { role: string }).role === 'assistant')
   expect(previous).toMatchObject({ content: 'reply', reasoning_content: 'kept exactly' })
   expect(previous).not.toHaveProperty(field)
+  expect(JSON.stringify(messages)).toEqual(saved)
+})
+
+it.each([
+  { required: true, field: 'reasoning' },
+  { required: true, field: 'reasoning_text' },
+  { required: false, field: 'reasoning' },
+] as const)('maps $field independently of effort control when the canonical field is required ($required)', async ({ required, field }) => {
+  vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'fixture-key')
+  const api = 'openai-completions'
+  const first = frames(api, true, field)
+  const source = await mockServer([{ events: first }, { events: frames(api) }, { events: frames(api) }])
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(LlmRuntime)
+  const profile = {
+    reasoningEfforts: { high: 'high' },
+    compat: {
+      thinkingFormat: 'openai', supportsReasoningEffort: true,
+      requiresThinkingAsText: false, requiresReasoningContentOnAssistantMessages: required,
+    },
+  } as const
+  await ctx.plugin(LlmPiAi, { providers: {
+    gateway: {
+      api, baseURL: source.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', reasoning: 'high',
+      models: [{ id: 'flash', ...profile }, { id: 'other', ...profile }],
+    },
+  } })
+  const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Check both entries.' }] })
+  const options = { provider: 'gateway', model: 'flash', tools: [tool] }
+  const original = await assemble(ctx, { ...options, messages: [prompt] })
+  expect(original.finish).toEqual({ kind: 'tool-calls' })
+  const calls = original.message.content.filter(block => block.type === 'tool-call')
+  const saved = JSON.stringify([prompt, original.message, ...calls.map(call => createToolResultMessage({
+    callId: call.id, content: [{ type: 'text', text: 'ok' }], isError: false,
+  }))])
+  const messages = JSON.parse(saved) as Message[]
+  await assemble(ctx, { ...options, model: 'other', messages })
+  expect(JSON.stringify(wireHistory(source.requests[1], api))).not.toContain('source reasoning')
+  await assemble(ctx, { ...options, messages })
+  expectToolPairs(source.requests[2], api)
+  expect(source.requests[2]).toMatchObject({ reasoning_effort: 'high' })
+  const previous = wireHistory(source.requests[2], api).find(message => (message as { role: string }).role === 'assistant')
+  expect(previous).toMatchObject(required ? { reasoning_content: 'source reasoning' } : { reasoning: 'source reasoning' })
+  expect(previous).not.toHaveProperty(required ? field : 'reasoning_content')
   expect(JSON.stringify(messages)).toEqual(saved)
 })
 

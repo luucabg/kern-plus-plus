@@ -17,9 +17,12 @@ type WireAssistant = {
  * @param context - request history filtered for the selected route.
  * @param provider - destination provider.
  * @param model - exact destination model.
+ * @param mode - restore a DeepSeek trace by call ID, or only move an existing unambiguous alias.
  * @returns a transformation for tool calls and plain aliases emitted on the same assistant message.
  */
-export function deepSeekToolReplay(context: PiContext, provider: string, model: string): (payload: unknown) => unknown {
+export function deepSeekToolReplay(
+  context: PiContext, provider: string, model: string, mode: 'deepseek' | 'alias',
+): (payload: unknown) => unknown {
   const traces = new Map<string, string | undefined>()
   for (const message of context.messages) {
     if (message.role !== 'assistant') continue
@@ -39,14 +42,17 @@ export function deepSeekToolReplay(context: PiContext, provider: string, model: 
     if (!Array.isArray(body.messages)) return payload
     const messages = body.messages.map((message) => {
       if (message.role !== 'assistant' || message.reasoning_opaque !== undefined || message.reasoning_details !== undefined) return message
+      const candidate = message.reasoning ?? message.reasoning_text
+      const alias = typeof candidate === 'string' && (message.reasoning === undefined || message.reasoning_text === undefined)
+        ? candidate : undefined
+      // An opt-in gateway may only move a field already present on this exact message.
+      if (mode === 'alias' && (message.reasoning_content !== '' || !alias)) return message
       let trace: string | undefined
       if (message.tool_calls?.length) {
         trace = traces.get(JSON.stringify(message.tool_calls.map(call => call.id)))
+        if (mode === 'alias' && alias !== trace) return message
       } else if (context.tools?.length && message.reasoning_content === '') {
-        // With no call id, only normalize the plain field already emitted on this exact message.
-        // Leave gateways that do not require a canonical field and conflicting aliases alone.
-        const alias = message.reasoning ?? message.reasoning_text
-        if (typeof alias === 'string' && (message.reasoning === undefined || message.reasoning_text === undefined)) trace = alias
+        trace = alias
       }
       if (!trace || message.reasoning_content === trace) return message
       const repaired = { ...message, reasoning_content: trace }
