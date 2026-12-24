@@ -46,7 +46,7 @@ export class ReadRanges {
    * @param exec - edit invocation.
    * @param target - resolved local file identity.
    * @param range - 1-based inclusive line numbers.
-   * @param anchors - complete first and last lines separated by one newline.
+   * @param anchors - first and last lines separated by one newline, or the entire exact span.
    * @param expected - optional stronger policy guard, which must agree with the read.
    * @returns the original text and the mandatory version for the provider's guarded edit.
    */
@@ -69,9 +69,12 @@ export class ReadRanges {
     if (lines.includes(undefined)) throw new ToolArgsError(['A line preview was truncated. Use a literal edit instead.'])
     const first = lines[0]
     const last = lines.at(-1)
-    if (!first?.trim() || !last?.trim() || anchors !== first + '\n' + last) {
-      throw new ToolArgsError(['For line_range, old_string must contain only the exact first and last nonblank lines, separated by a newline. Check the range with read.'])
+    // Some models also send the whole literal. Accept it only if it matches
+    // this exact window. Never fall back to a search elsewhere in the file.
+    const oldString = lines.join('\n')
+    if (!first?.trim() || !last?.trim() || (anchors !== first + '\n' + last && anchors !== oldString)) {
+      throw new ToolArgsError(['Check line_range with read. Set old_string to the exact first and last nonblank lines with one newline between them.'])
     }
-    return { oldString: lines.join('\n'), version: window.version }
+    return { oldString, version: window.version }
   }
 }

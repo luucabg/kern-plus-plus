@@ -392,6 +392,28 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     expect((await call('edit', args)).isError).toBe(true)
   })
 
+  it('accepts a complete matching old_string with line_range under the same version guard', async () => {
+    await fiber.dispose()
+    fiber = await ctx.plugin(ToolFs, { editReadRanges: true })
+    const path = join(dir, 'exact.txt')
+    const original = 'outside\r\n  start\r\n  middle\r\n  end\r\n'
+    const args = { file_path: 'exact.txt', line_range: '2-4', old_string: '  start\n  middle\n  end', new_string: 'replacement' }
+    await writeFile(path, original)
+    expect((await call('edit', args)).isError).toBe(true)
+    await call('read', { file_path: 'exact.txt' })
+    for (const old_string of ['  start\n  other\n  end', args.old_string + '\n', '  start\n  middle']) {
+      const result = await call('edit', { ...args, old_string })
+      expect(result.isError).toBe(true)
+      expect(text(result)).not.toContain('middle')
+    }
+    await writeFile(path, original + 'external\r\n')
+    expect((await call('edit', args)).error?.info?.code).toBe('FS_STALE_VERSION')
+    expect(await readFile(path, 'utf8')).toBe(original + 'external\r\n')
+    await call('read', { file_path: 'exact.txt' })
+    expect((await call('edit', args)).isError).toBe(false)
+    expect(await readFile(path, 'utf8')).toBe('outside\r\nreplacement\r\nexternal\r\n')
+  })
+
   it('rejects line ranges that resolve to a non-unique literal', async () => {
     await fiber.dispose()
     fiber = await ctx.plugin(ToolFs, { editReadRanges: true })
