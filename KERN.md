@@ -14,6 +14,14 @@ If the workspace stays empty for ten seconds, choose **Reload workspace**. The b
 4. Use **Files** and **Terminal** to inspect the work. For a running web app, enter its local address in **Browser** and ask the agent to check it. Verify the site and model when Kern++ requests access.
 5. Review the diff and the last completed action. If you quit Kern++ while a model is responding, reopen that conversation with an empty composer and choose **Continue generating** when offered. This starts a new turn and can consume quota. A deliberate **Stop**, a crash or an interrupted tool requires checking the workspace before sending a follow-up.
 
+## Working on an existing codebase
+
+In **Standard mode**, give Kern++ the expected behavior and a way to check it. For example, “Reproduce the reported issue, fix it, test a nearby case that should still work and report anything you could not verify.” The desktop applies three safeguards automatically.
+
+- **Reading.** Long, contiguous source reads use occasional line markers. The model can ask for every line number when precision matters. The markers change how the selected window is presented. They do not remove source lines or increase the read limit.
+- **Editing.** If the same unanchored block matches twice in the current patch region, preflight stops the patch and names two candidate lines. The agent can add unique context and retry. Always review changes that use explicit anchors.
+- **Checking.** A passing command can hide a previous test failure. A note highlights recognized failure summaries even when the shell exits successfully. For a recognized assertion failure, the note asks the agent to check the contract or an independent example before changing the test. Repeated, identical pytest frames in the same complete output can reference their first occurrence. Exceptions and assertion differences remain visible. Review blocked tests separately and treat them as unverified.
+
 ## Search in the browser
 
 Press **Ctrl+T** to open a tab and **Ctrl+L** to focus its address bar. Press **Enter** to visit an address or search Google. Use the magnifying glass to choose DuckDuckGo instead. Kern++ remembers the choice on this device. If a site asks for verification, complete it yourself or choose the other engine and submit your search again.
@@ -51,13 +59,15 @@ Private state is routed separately from visible text. The adapter binds it to th
 
 ## Understanding a slow response
 
-Open **Usage** under the completed answer. If the button is hidden, choose **Detailed** under **Performance & usage** in Settings. The panel needs a complete turn with consistent provider totals.
+Open **Usage** under the completed answer. If the button is hidden, choose **Detailed** under **Performance & usage** in Settings. The panel needs the complete turn history and at least one usable provider report.
 
 - **Waiting for output** adds the waits for the first token of each request. That token can be reasoning or a tool call.
 - **Generation** adds the time from each first token to its completed message. The speed includes all reported output, including reasoning. Tool execution is separate. If timing or usage is incomplete, some readings stay hidden.
-- A **≥** marks a minimum when the service only reported part of a breakdown. Cached input is part of the prompt. Reasoning is part of the output. Neither should be counted twice.
+- A **≥** marks a known minimum. If some attempts lack usage data, **Usage reported** shows how many contributed to the totals. Those turns omit cache percentages, timing and speed. A single breakdown can also have its own minimum. Cached input is part of the prompt. Reasoning is part of the output. Neither should be counted twice.
 
 The speed in the composer covers the session. It pairs each measured output with that attempt’s own streaming time. The wait before a retry still contributes to elapsed time. These figures describe delivery at the client. A remote provider controls batching, accelerator capacity and speculative decoding.
+
+After an unreported attempt, the session total is also a minimum. Detailed mode shows the measured buckets with **≥**. Compact mode hides the session cache rate. A failed request with placeholder zeros leaves the previous context reading in place until the next report.
 
 ## Keeping context across long tasks
 
@@ -101,7 +111,7 @@ The two C++ build steps above are the source path for capture. The development m
 
 ## Verification
 
-These are development checks on synthetic data. They establish the behavior of the exercised paths, without ranking different harnesses.
+The table below covers synthetic tasks. The project trials later in this section use pinned public checkouts. Each result describes the tested configuration.
 
 | Scenario | What was observed |
 | --- | --- |
@@ -168,6 +178,38 @@ We ran a separate project after restoring the original coding instructions. Each
 Kern++ generated 1,397 more tokens and finished 90 seconds sooner on this task. Observed delivery was faster. Neither run used the range syntax. One matched pair on a shared service cannot establish a general advantage. We keep this result separate from the three experimental pairs above.
 
 To locate the original and retained configurations in a checkout with full history, run `git rev-parse ":/^Locate rejected desktop patch hunks without disclosing file contents"` and `git rev-parse ":/^Wait for workspace selection and an editable composer across locales"`.
+
+### Real projects with Flash 1214
+
+We asked DeepSeek V4.1 Flash 1214 to add subcommand aliases to [Click 8.5.1](https://github.com/pallets/click/tree/8.5.1) and heading ID prefixes to [Python-Markdown 3.11.4](https://github.com/Python-Markdown/markdown/tree/3.11.4). The operator prepared isolated checkouts with dependencies, set the task and ran independent checks after each attempt. The agents investigated, edited and ran their own commands without hints or repairs. The scored checks were fixed in advance and stayed outside the workspace.
+
+Within each project we matched the task, tracked files, Vultr model route, seed, medium thinking and limits. Each run had up to 45 minutes and 65,536 tokens per response. The runner checked both limits before each request and stopped at 48 calls or 60,000 reported output tokens. The final call could cross the token threshold. Kern++ and [DSH](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.4.0-alpha.1) used Standard via the SDK with the same 31 tool names and [Chat Completions](https://api.vultrinference.com/docs/reference/create-chat-completion). Codex CLI 0.180.0-alpha.5.1 used [Vultr’s Codex integration](https://api.vultrinference.com/docs/integrations/codex) with Responses and its own tools. The runs used separate writable workspaces on the same Windows x64 client with 12 logical CPUs and Python 3.12.14, one at a time. Server hardware was unknown. Instructions, sandbox details, service load and cache state differed. The table summarizes local request counters and independent test reports. Raw sessions remain outside this repository.
+
+| Project | Harness | Groups | Requests | Input / cached | Output / reasoning | Elapsed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Click | DSH | 10/10 | 17 | 796,631 / 654,272 | 21,012 / 12,277 | 18m 20s |
+| Click | Kern++ before | 10/10 | 26 | 1,687,647 / 1,428,736 | 26,189 / 16,982 | 28m 02s |
+| Click | Kern++ after | 10/10 | 27 | 1,414,880 / 1,188,992 | 34,820 / 24,966 | 41m 07s |
+| Click | Codex CLI | 10/10 | 35 | 1,816,408 / 1,671,360 | 31,134 / 19,158 | 21m 30s |
+| Markdown | DSH | 12/12 | 46 | 3,112,926 / 2,957,120 | 42,387 / 28,016 | 27m 34s |
+| Markdown | Kern++ after | 12/12 | 29 | ≥1,491,057 / ≥1,369,088 | ≥36,193 / ≥26,010 | 23m 11s |
+| Markdown | Codex CLI | 12/12 | 39 | 2,006,869 / 1,895,680 | 47,278 / 37,363 | 26m 55s |
+
+Cached and reasoning tokens are included in input and output respectively. Each row represents one attempt. We excluded one earlier Codex run on Click because the local measurement proxy incorrectly rejected a request while settling the preceding one.
+
+**Click.** All four submissions passed the original 342 selected tests and their added tests. Each new test failed on the untouched tree. With one module excluded because it blocked collection, the broader run reproduced the same 27 failures and errors on all versions, including the original. A later cross-check found duplicate help entries in every implementation when a lazy group listed the same command twice. Some submitted tests also disagreed about completion order, which was unspecified.
+
+For identical selected reads and pytest outputs from Kern++ after the changes, the two renderers produced 49,023 and 34,317 tokens respectively with the Flash tokenizer. This controlled comparison measures only the selected tool text. Across the two live Kern++ runs, total input fell by 16% and output rose by 33%. The latter run spent over 14 minutes generating the first patch and its reasoning. DSH used fewer input and output tokens than either Kern++ run on Click.
+
+**Python-Markdown.** All three submissions passed the original suite with 111 skips, plus 10 new tests for Kern++ and Codex or 11 for DSH. Each new test failed on the untouched tree. In a separate cross-check, Kern++ and DSH passed each other’s tests and those written by Codex. Both independently caught the same issue in the Codex submission. An escaped heading ID gained the prefix, but an exact local link still pointed to the old ID.
+
+Kern++ recovered from an interrupted stream and two HTTP 502s. The elapsed time includes all 29 requests. Only 26 returned usage. The ≥ figures are lower bounds and cannot establish a token advantage. On the three selected Markdown reads, the old and new formats used 22,425 and 18,311 tokens with the same source text.
+
+**Continuity.** The updated Kern++ sent back all 340 expected reasoning fields on Click and 314 on Markdown. DSH sent back 103 and 948 respectively using a different field name. These are exact matches against prior streams, counting each appearance in a subsequent request. The measurements cannot establish how the server used that state. After the first Click request, all 26 subsequent calls in the updated Kern++ preserved the previous messages and tool definitions. Two still reported zero cached tokens. The model’s reasoning effort stayed at medium throughout.
+
+**Repair after a failed test.** We also introduced a two-line regression in Click’s styled wrapping and kept its tests unchanged. We compared the updated build above with a follow-up that added a PowerShell stdin example and an assertion reminder. Both used 10 calls, independently reproduced the failure, restored the exact upstream file and passed 37 formatting tests and three independent checks. Output rose from 3,248 to 3,653 tokens. Both used valid multiline syntax and corrected a mistake in their own probe, so this pair does not establish a performance gain.
+
+In a checkout with full history, `git rev-parse ":/^Report matched Flash 1214 trials and observed generation limits"` identifies the earlier build. Use `git rev-parse ":/^Keep long code reads precise and reject ambiguous desktop patches before writing"` for the one with grouped line markers, ambiguity checks and better test diagnostics. The follow-up is `git rev-parse ":/^Give Windows agents a multiline probe and check expectations after assertion failures"`.
 
 ### Next priorities
 
