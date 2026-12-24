@@ -1,4 +1,4 @@
-# Pin the same schema on Windows and POSIX. This fixture reads a file without executing a shell.
+# Pin the same filesystem tools on Windows and POSIX without executing a shell.
 - id: working-directory-context
   name: '@deepseek-ai/dsh-working-directory-context'
   disabled: true
@@ -15,6 +15,7 @@
   name: '@deepseek-ai/dsh-tool-fs'
   config:
     readAnchorLimit: 80
+    editReadRanges: true
 
 - id: tool-fs-search
   name: '@deepseek-ai/dsh-tool-fs-search'

@@ -1,7 +1,6 @@
 /**
- * Model-facing literal edit, unique-match by default. It obtains an optional guard from the
- * single intent slot, calls `editText` on the files of the call's execution host without a
- * separate stat, then records the observed version; no policy means an unconditional atomic edit.
+ * Model-facing literal edits use the execution host's atomic editText and optional policy guard.
+ * Line ranges additionally require the version and complete text of a recent local read.
  * @module @deepseek-ai/dsh-tool-fs/src/edit
  */
 
@@ -9,7 +8,8 @@ import { modelPath } from './model-path.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
-import type { DiffCallView, DiffResultView, ToolResult } from '@deepseek-ai/dsh-tools'
+import type { DiffCallView, DiffResultView, GenericCallView, ToolResult } from '@deepseek-ai/dsh-tools'
+import type { ReadRanges } from './read-ranges.ts'
 import type {} from '@deepseek-ai/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta } from './diff.ts'
 import { remediateFsError } from './error.ts'
@@ -35,21 +35,22 @@ interface EditToolArgs {
   old_string: string
   new_string: string
   replace_all?: boolean
+  line_range?: string
   sandbox_permissions?: string
   justification?: string
 }
 
 /**
  * Validate value constraints the schema DSL can't express: a non-blank
- * `file_path`, a non-empty `old_string`, and `old_string !== new_string`
- * (an equal pair would be a guaranteed no-op edit).
+ * `file_path`, a non-empty `old_string`, and distinct text for literal edits.
+ * Range edits compare the replacement with the expanded lines at execution.
  * @param args - the schema-validated raw tool arguments.
  * @returns the camelCased input with `replace_all` defaulted to false.
  */
-export function parseEditArgs(args: { file_path: string; old_string: string; new_string: string; replace_all?: boolean }): EditInput {
+export function parseEditArgs(args: EditToolArgs): EditInput {
   if (args.file_path.trim().length === 0) throw new ToolArgsError(['file_path must be a non-empty string'])
   if (args.old_string.length === 0) throw new ToolArgsError(['old_string must be a non-empty string'])
-  if (args.old_string === args.new_string) throw new ToolArgsError(['old_string and new_string must differ'])
+  if (args.line_range === undefined && args.old_string === args.new_string) throw new ToolArgsError(['old_string and new_string must differ'])
   return {
     filePath: args.file_path,
     oldString: args.old_string,
@@ -75,8 +76,9 @@ export function formatEditOutput(displayPath: string, replaceAll: boolean): stri
  * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's execution host.
  * @param sandbox - the shared sandbox-escalation API (advertisement, mode stamping, denial mapping).
  * @param selection - the plugin's selection of each call's files.
+ * @param ranges - optional local read windows for version-checked edits.
  */
-export function applyEditTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
+export function applyEditTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection, ranges?: ReadRanges): void {
   ctx.tools.register(defineTool({
     name: 'edit',
     guidance: {
@@ -91,7 +93,13 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
         description: 'Path to edit, resolved by the filesystem backend. '
           + 'Provide `file_path` before `old_string` and `new_string` in the arguments.',
       },
-      old_string: { type: 'string', required: true, description: 'Literal text to replace.' },
+      ...ranges ? {
+        line_range: {
+          type: 'string' as const,
+          description: 'For a large local replacement, e.g. "10-35" inclusive in the latest read. Give old_string as just the first and last complete lines joined by a newline. Replaces all lines in that span. No replace_all or escalation.',
+        },
+      } : {},
+      old_string: { type: 'string', required: true, description: ranges ? 'Literal text to replace, or both endpoint lines with line_range.' : 'Literal text to replace.' },
       new_string: { type: 'string', required: true, description: 'Literal replacement text. Use an empty string to delete the match.' },
       replace_all: { type: 'boolean', description: 'Replace all matches. Defaults to false; when false, old_string must appear exactly once.' },
       ...sandbox.escalationModes.length > 0 ? ESCALATION_SCHEMA_FIELDS.operation : {},
@@ -119,24 +127,29 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
     host: 'bound',
     async execute(args: EditToolArgs, exec) {
       const input = parseEditArgs(args)
+      let span
+      if (args.line_range !== undefined) {
+        if (!ranges || input.replaceAll || args.sandbox_permissions !== undefined || exec.host !== undefined) {
+          throw new ToolArgsError(['line_range requires an enabled local edit without replace_all or escalation. Use a literal edit instead.'])
+        }
+        span = { ranges, range: args.line_range }
+      }
       // Resolve the per-call sandbox policy (approved mode > session override
       // > backend default, plus the session cwd root) BEFORE anything executes.
       const policy = await sandbox.resolvePolicy('edit', args, exec)
       const files = await selection.files(exec)
       const target = await files.fs.resolve(input.filePath, files.resolveOptions)
-      // Single-slot decision: the policy plugin returns { version: vObserved } or
-      // throws FS_NOT_OBSERVED; the bare default is undefined (unconditional edit).
-      // No stat — the bare default never manufactures a version basis. The intent
-      // slot itself can throw FS_NOT_OBSERVED for an unread target, so it sits
-      // inside the try: both that refusal and the provider's guarded-mutation
-      // failure get the model-facing remedy below.
+      // Policy decisions and atomic provider failures share the model-facing remedy.
       let outcome
       try {
         const intent = await ctx.waterfall('fs/edit-intent', target, exec, () => undefined)
+        const expanded = span?.ranges.expand(exec, target, span.range, input.oldString, intent?.version)
+        const oldString = expanded?.oldString ?? input.oldString
+        if (oldString === input.newString) throw new ToolArgsError(['The selected text already matches new_string.'])
         outcome = await files.fs.editText(
           target,
-          { oldString: input.oldString, newString: input.newString, replaceAll: input.replaceAll },
-          intent,
+          { oldString, newString: input.newString, replaceAll: input.replaceAll },
+          expanded ? { version: expanded.version } : intent,
           exec.signal,
           policy,
         )
@@ -148,10 +161,14 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
       }
       return mutationResult(ctx, files.fs, target, outcome, exec)
     },
-    // Pure display: a diff card of the literal replacement (old_string → new_string), derived
-    // from the call args. `oldText: old_string || null` matches claude-agent-acp's Edit arm;
-    // new_string is a required arg here, so it maps straight to newText.
-    presentCall(args): DiffCallView {
+    // Never show two endpoint lines as though they were the complete proposed removal.
+    presentCall(args): DiffCallView | GenericCallView {
+      if (typeof args.line_range === 'string') {
+        return {
+          card: 'generic', kind: 'edit', title: `Edit ${args.file_path} (lines ${args.line_range})`,
+          locations: [{ path: args.file_path }], rawInput: args,
+        }
+      }
       return {
         card: 'diff',
         title: `Edit ${args.file_path}`,

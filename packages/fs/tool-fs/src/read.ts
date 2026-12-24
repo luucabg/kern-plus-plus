@@ -12,6 +12,7 @@ import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import { buildWindow, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
 import { requireRegularReadTarget, resolveRegularReadTarget } from './read-target.ts'
 import type { CallFileSelection, CallFiles } from './exec-host.ts'
+import type { ReadRanges } from './read-ranges.ts'
 
 /** Default and maximum number of lines returned by one `read` call (the `readLimit` config). */
 export const READ_LIMIT = 2000
@@ -101,8 +102,9 @@ async function loadReadChunks(
  * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's execution host.
  * @param caps - the deployment's resolved read caps (plugin config after defaulting).
  * @param selection - the plugin's selection of each call's files.
+ * @param ranges - optional local read windows for version-checked edits.
  */
-export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallFileSelection): void {
+export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallFileSelection, ranges?: ReadRanges): void {
   ctx.tools.register(defineTool({
     name: 'read',
     guidance: {
@@ -195,6 +197,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
       // read already succeeded; an fs/observed listener is contractually a
       // synchronous, side-effect-only recorder.
       ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
+      ranges?.observe(exec, target, info.version, window.lines, caps.maxLineLength)
       return outcome
     },
     // Result-time display: a `read` card carrying the structured line window a

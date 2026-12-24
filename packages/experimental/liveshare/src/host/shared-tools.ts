@@ -68,6 +68,8 @@ export interface SharedEditArguments {
 export function sharedEditArguments(args: unknown): SharedEditArguments | undefined {
   const input = isRecord(args) ? args : {}
   const filePath = input.file_path
+  // Local line ranges require the original session's numbered read and version.
+  if (Object.hasOwn(input, 'line_range')) return undefined
   const oldString = input.old_string
   const newString = input.new_string
   if (typeof filePath !== 'string' || filePath === ''

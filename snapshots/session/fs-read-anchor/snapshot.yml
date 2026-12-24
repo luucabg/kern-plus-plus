@@ -7,3 +7,5 @@ header:
   class: fs-read-anchor
   pin: true
   systemPromptSource: text-turn
+workspace:
+  final: true

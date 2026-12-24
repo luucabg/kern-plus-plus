@@ -103,9 +103,13 @@
             "type": "string",
             "description": "Path to edit, resolved by the filesystem backend. Provide `file_path` before `old_string` and `new_string` in the arguments."
           },
+          "line_range": {
+            "type": "string",
+            "description": "For a large local replacement, e.g. \"10-35\" inclusive in the latest read. Give old_string as just the first and last complete lines joined by a newline. Replaces all lines in that span. No replace_all or escalation."
+          },
           "old_string": {
             "type": "string",
-            "description": "Literal text to replace."
+            "description": "Literal text to replace, or both endpoint lines with line_range."
           },
           "new_string": {
             "type": "string",

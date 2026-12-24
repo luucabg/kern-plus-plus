@@ -6,12 +6,19 @@ import {
   RUN_CODE_NAME,
   SHARED_TOOL_PROFILES,
   describeSharedTool,
+  sharedEditArguments,
   sharedToolNames,
   sharedToolProfile,
   withDefaultSearchRoot,
 } from '../src/host/shared-tools.ts'
 
 describe('shared tool surface', () => {
+  it('never applies a local line range as a two-line literal edit', () => {
+    const args = { file_path: 'file.txt', old_string: 'first\nlast', new_string: 'new' }
+    expect(sharedEditArguments(args)).toBeDefined()
+    expect(sharedEditArguments({ ...args, line_range: '1-4' })).toBeUndefined()
+  })
+
   it('admits the view surface at both tiers and the two mutation tools only at write', () => {
     expect(sharedToolNames('view')).toEqual([
       'read', 'read_image', 'glob', 'grep', 'present', 'todo_write', 'skill', 'web_search', 'web_fetch',

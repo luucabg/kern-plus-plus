@@ -571,6 +571,65 @@ describe('write tool', () => {
 })
 
 describe('edit tool', () => {
+  it('does not silently apply line endpoints as a literal when range support is unavailable', async () => {
+    const { ctx, fs } = await setup({ editReadRanges: false })
+    const agent = { session: { header: {} } }
+    fs.files.set('key:a', 'first\nlast')
+    await call(ctx, 'read', { file_path: 'a' }, agent)
+    const args = { file_path: 'a', line_range: '1-8', old_string: 'first\nlast', new_string: 'lost' }
+    expect((await call(ctx, 'edit', args, agent)).isError).toBe(true)
+    expect(fs.editIntents).toEqual([])
+    await ctx.fiber.dispose()
+  })
+
+  it('evicts old line ranges and keeps the proposed span visible before the final diff', async () => {
+    const { ctx, fs } = await setup({ editReadRanges: true })
+    const agent = { session: { header: {} } }
+    for (let index = 0; index < 9; index++) {
+      const file = `item-${index}`
+      fs.files.set('key:' + file, 'first\nbody\nlast')
+      await call(ctx, 'read', { file_path: file }, agent)
+    }
+    const args = { file_path: 'item-0', line_range: '1-3', old_string: 'first\nlast', new_string: 'first\nlast' }
+    expect((await call(ctx, 'edit', args, agent)).isError).toBe(true)
+    expect(fs.editIntents).toEqual([])
+    const recent = { ...args, file_path: 'item-1' }
+    expect(ctx.tools.get('edit')?.presentCall?.(recent)).toMatchObject({
+      card: 'generic', kind: 'edit', title: 'Edit item-1 (lines 1-3)', rawInput: recent,
+    })
+    expect((await call(ctx, 'edit', recent, agent)).isError).toBe(false)
+    expect(fs.files.get('key:item-1')).toBe('first\nlast')
+    await ctx.fiber.dispose()
+  })
+
+  it('binds line ranges to one complete read window, file and session', async () => {
+    const { ctx, fs } = await setup({ editReadRanges: true, readMaxLineLength: 10 })
+    const agent = { session: { header: {} } }
+    const args = { file_path: 'a', line_range: '2-4', old_string: 'start\nend', new_string: 'ok' }
+    fs.files.set('key:a', 'prefix\nstart\nprivate value\nend\nsuffix')
+    await call(ctx, 'read', { file_path: 'a' }, agent)
+    expect((await call(ctx, 'edit', args, agent)).isError).toBe(true)
+    fs.files.set('key:a', 'prefix\nstart\nhidden\nend\nsuffix')
+    await call(ctx, 'read', { file_path: 'a', limit: 3 }, agent)
+    expect((await call(ctx, 'edit', args, agent)).isError).toBe(true)
+    await call(ctx, 'read', { file_path: 'a', offset: 2, limit: 3 }, agent)
+    expect((await call(ctx, 'edit', args, { session: { header: {} } })).isError).toBe(true)
+    for (const change of [
+      { old_string: 'bad\nend' }, { old_string: 'start\nbad' }, { replace_all: true },
+      { line_range: '4-2' }, { line_range: '2-3' }, { line_range: '0-4' }, { line_range: '2-4x' },
+      { line_range: '2-5' }, { line_range: '1-4' }, { file_path: 'b' },
+    ]) {
+      const rejected = await call(ctx, 'edit', { ...args, ...change }, agent)
+      expect(rejected.isError).toBe(true)
+      expect(text(rejected)).not.toContain('hidden')
+    }
+    expect(fs.editIntents).toEqual([])
+    expect((await call(ctx, 'edit', args, agent)).isError).toBe(false)
+    expect(fs.files.get('key:a')).toBe('prefix\nok\nsuffix')
+    expect(fs.editIntents).toEqual([{ version: 'v1' }])
+    await ctx.fiber.dispose()
+  })
+
   it('formats a single-replacement success after a read', async () => {
     const { ctx, fs } = await setup()
     const session = { header: {} }

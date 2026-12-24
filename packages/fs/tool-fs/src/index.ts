@@ -12,6 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { applyReadTool, READ_LIMIT, STREAM_MIN_SIZE } from './read.ts'
+import { ReadRanges } from './read-ranges.ts'
 import { applyWriteTool } from './write.ts'
 import { applyApplyPatchTool } from './apply-patch.ts'
 import { applyEditTool } from './edit.ts'
@@ -36,6 +37,8 @@ export interface Config {
   write?: boolean
   /** Register `edit` and its guidance. Defaults to true. */
   edit?: boolean
+  /** Offer guarded replacement of previously read local line ranges when both read and edit are enabled. */
+  editReadRanges?: boolean
   /** Register `apply_patch` and its guidance. Defaults to the resolved `edit` value. */
   applyPatch?: boolean
   /** Default and maximum number of lines returned by one `read` call. */
@@ -55,6 +58,7 @@ export const Config: z<Config> = z.object({
   readImage: z.boolean().default(true),
   write: z.boolean().default(true),
   edit: z.boolean().default(true),
+  editReadRanges: z.boolean().default(process.env.KERN_DESKTOP === '1'),
   applyPatch: z.boolean(),
   readLimit: z.number().default(READ_LIMIT),
   readAnchorLimit: z.number().default(process.env.KERN_DESKTOP === '1' ? 80 : 0),
@@ -91,6 +95,7 @@ export function apply(ctx: Context, config: Config): void {
   assertPositiveInteger('readMaxBytes', resolved.readMaxBytes)
   assertPositiveInteger('readStreamMinSize', resolved.readStreamMinSize)
   const selection = new CallFileSelection(ctx)
+  const ranges = resolved.editReadRanges && resolved.read && resolved.edit ? new ReadRanges() : undefined
   if (resolved.read) {
     applyReadTool(ctx, {
       limit: resolved.readLimit,
@@ -98,7 +103,7 @@ export function apply(ctx: Context, config: Config): void {
       maxLineLength: resolved.readMaxLineLength,
       maxBytes: resolved.readMaxBytes,
       streamMinSize: resolved.readStreamMinSize,
-    }, selection)
+    }, selection, ranges)
   }
   // read_image is composition-conditional: without a mounted attachment store
   // the deployment cannot durably commit image bytes, so the tool never
@@ -114,7 +119,7 @@ export function apply(ctx: Context, config: Config): void {
   if (resolved.write || resolved.edit || resolved.applyPatch) {
     const sandbox = new FsSandboxController(ctx, selection)
     if (resolved.write) applyWriteTool(ctx, sandbox, resolved.edit, selection)
-    if (resolved.edit) applyEditTool(ctx, sandbox, selection)
+    if (resolved.edit) applyEditTool(ctx, sandbox, selection, ranges)
     if (resolved.applyPatch) applyApplyPatchTool(ctx, sandbox, selection)
   }
 }

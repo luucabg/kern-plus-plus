@@ -1,0 +1,4 @@
+[match] early
+[MATCH] case
+match
+indigo

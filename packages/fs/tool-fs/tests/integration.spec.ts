@@ -372,6 +372,37 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     fiber = await ctx.plugin(ToolFs)
   })
 
+  it('expands only the exact previously read line range and guards it even without the policy plugin', async () => {
+    await fiber.dispose()
+    fiber = await ctx.plugin(ToolFs, { editReadRanges: true })
+    const path = join(dir, 'item.txt')
+    const original = 'before\r\n  start\r\n  detail é\r\n  end\r\nafter\r\n'
+    await writeFile(path, original)
+    const args = { file_path: 'item.txt', line_range: '2-4', old_string: '  start\n  end', new_string: '  first\n  second' }
+    expect(text(await call('edit', args))).toContain('read')
+    await call('read', { file_path: 'item.txt', offset: 2, limit: 3 })
+    await writeFile(path, original + 'external edit\r\n')
+    expect((await call('edit', args)).error?.info?.code).toBe('FS_STALE_VERSION')
+    expect(await readFile(path, 'utf8')).toBe(original + 'external edit\r\n')
+    await call('read', { file_path: 'item.txt', offset: 2, limit: 3 })
+    const result = await call('edit', args)
+    expect(result.isError).toBe(false)
+    expect(await readFile(path, 'utf8')).toBe('before\r\n  first\r\n  second\r\nafter\r\nexternal edit\r\n')
+    expect(JSON.stringify(result.meta)).toContain('detail é')
+    expect((await call('edit', args)).isError).toBe(true)
+  })
+
+  it('rejects line ranges that resolve to a non-unique literal', async () => {
+    await fiber.dispose()
+    fiber = await ctx.plugin(ToolFs, { editReadRanges: true })
+    const original = 'one\ntwo\nthree\none\ntwo\nthree'
+    await writeFile(join(dir, 'two.txt'), original)
+    await call('read', { file_path: 'two.txt' })
+    const args = { file_path: 'two.txt', line_range: '1-3', old_string: 'one\nthree', new_string: 'changed' }
+    expect((await call('edit', args)).error?.info?.code).toBe('FS_AMBIGUOUS_EDIT')
+    expect(await readFile(join(dir, 'two.txt'), 'utf8')).toBe(original)
+  })
+
   it('read works (it never needed policy)', async () => {
     await writeFile(join(dir, 'a.txt'), 'alpha\nbeta')
     const result = await call('read', { file_path: 'a.txt' })

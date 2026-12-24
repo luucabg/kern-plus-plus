@@ -48,8 +48,10 @@ The policy plugin is optional: without it the tools run against the bare provide
 | `read` | `file_path`, `offset?`, `limit?`, `anchor?` | Line-numbered UTF-8 content with a pagination footer. `offset` is 1-based. When enabled, `anchor` starts the window at the first line preview containing this case-sensitive literal at or after `offset`. |
 | `read_image` | `file_path` | Reads and persists a PNG/JPEG/WebP/GIF source; an extension-less path (normalized attachment object paths included) is identified from its file signature; normalization can downscale it before the next model request, so the model need not create a thumbnail first |
 | `write` | `file_path`, `content` | Creates or fully replaces a file; with the policy plugin, overwriting requires a prior `read` at the unchanged version, creating does not |
-| `edit` | `file_path`, `old_string`, `new_string`, `replace_all?` | Literal replacement requiring a unique match unless `replace_all` is true; with the policy plugin, requires a prior `read` and an unchanged file |
+| `edit` | `file_path`, `old_string`, `new_string`, `replace_all?`, `line_range?` | Literal replacement requiring a unique match unless `replace_all` is true; with the policy plugin, requires a prior `read` and an unchanged file |
 | `apply_patch` | `input`, sandbox escalation fields when available | Add/update/delete/move with whole-patch admission and known partial effects |
+
+With range editing enabled, use `line_range: "12-36"` to replace lines 12 through 36. Set `old_string` to just the first and last complete lines including indentation, separated by one newline. Both must be nonblank. The replacement excludes the newline after the last line. At least three lines must be fully visible in the latest `read` of that file in the same local session. Each session retains windows for up to eight files in memory until exit. No extra copy is sent or saved. The original read remains in session history. Range edits always require a matching version and unique original text. They reject `replace_all` and escalation. Read again after a change, eviction or restart.
 
 Field names are snake_case to match Claude Code and existing harness tool schemas. The `write` and `edit` path descriptions ask the model to emit `file_path` before the content or replacement strings; this guides streaming presentation but does not enforce JSON member order. Successes return compact envelopes — a read window, an image reference, or a `Created file`/`Updated file` confirmation — and `write`/`edit` derive replayable diff-card metadata for UI presentation.
 
@@ -63,6 +65,7 @@ All keys are optional. The `read`, `readImage`, `write`, and `edit` switches def
 | `readImage` | `true` | Register `read_image` while an attachment store is mounted |
 | `write` | `true` | Register `write` and its guidance |
 | `edit` | `true` | Register `edit` and its guidance |
+| `editReadRanges` | `true` on Kern++ desktop, `false` elsewhere | Offer `line_range` only when both `read` and `edit` are enabled. |
 | `applyPatch` | value of `edit` | Register `apply_patch` and its guidance |
 | `readLimit` | `2000` | Default lines for ordinary reads and maximum for all reads |
 | `readAnchorLimit` | `80` on Kern++ desktop, `0` elsewhere | Default lines from a literal match, capped at `readLimit`. Set to `0` to omit the argument from the schema. |
