@@ -111,7 +111,8 @@ export function renderPwshResult(
 
   const markers: string[] = []
   if (failedTempDirectory(result)) {
-    markers.push('[Kern++: stderr shows a Python temporary directory access error. Check the first exception before cleanup. '
+    markers.push('[Kern++: Python temporary directory access failed. Check the first exception before cleanup. '
+      + 'Changing the parent with TemporaryDirectory(dir=...) may recreate the same private permissions. '
       + 'For a new synthetic file check, tempfile.mkstemp() can use the session temp root. Close the descriptor and remove the file in finally. '
       + 'Keep existing checks intact and report them as blocked until they pass. Do not change permissions.]')
   }

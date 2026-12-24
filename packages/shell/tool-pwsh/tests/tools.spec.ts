@@ -1266,6 +1266,9 @@ describe('renderPwshResult sandbox markers', () => {
       const diagnostic = renderPwshResult(compound, ['danger-full-access'])
       expect(diagnostic).toContain(trace)
       expect(diagnostic).toContain('tempfile.mkstemp()')
+      expect(diagnostic).toContain('TemporaryDirectory(dir=...)')
+      expect(diagnostic).toContain('same private permissions')
+      expect(diagnostic).toContain('Do not change permissions')
       expect(diagnostic).not.toMatch(/sandbox_permissions|\[exit code:|\[sandbox:/u)
       for (const other of [
         { ...failed, stderr: { text: trace.replace('tempfile.py', 'app.py'), truncated: false } },
