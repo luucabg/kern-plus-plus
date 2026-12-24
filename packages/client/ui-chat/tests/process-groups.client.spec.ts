@@ -89,7 +89,7 @@ describe('Definition-owned Chat process groups', () => {
   })
 
   it.each([
-    ['click', 'Review click'], ['fill', 'Review text entry'], ['capture', 'Review screenshot'],
+    ['open', 'Open website'], ['click', 'Review click'], ['fill', 'Review text entry'], ['capture', 'Review screenshot'],
     ['inspect', 'Read visible page'], ['scroll', 'Scroll page'],
   ])('describes a browser %s without exposing control IDs or form data', (action, expected) => {
     const node = tool('call', 2)

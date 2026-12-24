@@ -120,6 +120,7 @@ function liveToolDetail(name: string, args: ToolArgs): string {
   if (name === 'browser_tab') {
     // Target handles are short-lived. The trusted tab shows the exact target and text at review.
     switch (args.textPrefix('action', 16) ?? args.value('action')) {
+      case 'open': return 'Open website'
       case 'inspect': return 'Read visible page'
       case 'scroll': return 'Scroll page'
       case 'click': return 'Review click'

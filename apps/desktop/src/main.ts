@@ -71,6 +71,7 @@ import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.t
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { ComputerUseStop } from './computer-use-stop.ts'
 import { BrowserAgent } from './browser-agent.ts'
+import { BrowserPermissions } from './browser-permissions.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
@@ -541,7 +542,10 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
-  const browserAgent = new BrowserAgent()
+  const browserAgent = new BrowserAgent(() =>
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() ? mainWindow.webContents : undefined)
+  const browserPermissions = kernDesktop ? await BrowserPermissions.open(app.getPath('userData')) : undefined
+  if (browserPermissions) browserAgent.configure(browserPermissions.current)
   const stop = kernDesktop && process.platform === 'win32' ? new ComputerUseStop(globalShortcut) : undefined
   if (stop) app.once('will-quit', () => { stop.dispose() })
   const browserGuests = new DesktopBrowserGuests(() => hostUrl, browserAgent)
@@ -925,9 +929,22 @@ async function main(): Promise<void> {
     reportFatal(new Error(message), 'web-boot')
   })
 
-  ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown, profile: unknown) => {
+  ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown, profile: unknown, request: unknown) => {
     assertProductSender(event)
-    return browserGuests.acquire(event.sender, workspace, profile)
+    return browserGuests.acquire(event.sender, workspace, profile, request)
+  })
+  ipcMain.handle(DESKTOP_IPC.browserPermissions, async (event, next: unknown) => {
+    assertProductSender(event)
+    if (!browserPermissions) throw new Error('Browser permissions are unavailable.')
+    if (next !== undefined) {
+      await browserPermissions.save(next)
+      browserAgent.configure(browserPermissions.current)
+    }
+    return { policy: browserPermissions.current, unavailable: browserPermissions.unavailable }
+  })
+  ipcMain.handle(DESKTOP_IPC.browserClaimOpen, (event, requestId: unknown, decision: unknown) => {
+    assertProductSender(event)
+    return kernDesktop && browserAgent.claimOpen(event.sender, requestId, decision)
   })
   ipcMain.handle(DESKTOP_IPC.browserControl, (event, lease: unknown, decision: unknown) => {
     assertProductSender(event)

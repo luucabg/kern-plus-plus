@@ -18,10 +18,12 @@
     { "path": "../shortcuts/tsconfig.client.json" },
     { "path": "../store" },
     { "path": "../ui-dockkit" },
+    { "path": "../ui-layout" },
     { "path": "../ui-model-selection" },
     { "path": "../ui-primitives" },
     { "path": "../ui-renderer" },
     { "path": "../ui-session" },
+    { "path": "../ui-settings/tsconfig.client.json" },
     { "path": "../ui-sidebar-right" },
     { "path": "../ui-slots" }
   ]

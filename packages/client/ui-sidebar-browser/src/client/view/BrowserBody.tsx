@@ -17,18 +17,13 @@ import type { BrowserInjected } from '../browser/BrowserController.ts'
 import { emptyBrowserFrame } from '../browser/BrowserFrame.ts'
 import { currentBrowserTarget } from '../browser/BrowserPersistence.ts'
 import type { BrowserStore } from '../browser/store.ts'
+import { permissionsEn as copy, profiles } from '../locales/permissions.ts'
 import { AddressBar } from './AddressBar.tsx'
 import { AgentBar, AgentOverlay } from './AgentBar.tsx'
 import type { DesktopBrowserControl } from '../../types.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
-
-const profiles = {
-  personal: 'Sites can keep you signed in across projects and restarts.',
-  workspace: 'Site data stays in this project, separate from your personal profile.',
-  temporary: 'Site data stays in memory for this tab. The page won’t be restored.',
-} as const
 
 function SandboxPolicyIcon({ sandboxed }: { readonly sandboxed: boolean }): ReactNode {
   return (
@@ -55,6 +50,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const saved = useStore(state => state.byTab[tab.id])
   const initial = useRef(saved)
   const initialUrl = useRef(tab.navigation.params?.url)
+  const openRequest = useRef(tab.navigation.params?.openRequest)
   const viewportId = useId()
   const root = useRef<HTMLDivElement>(null)
   const address = useRef<HTMLInputElement>(null)
@@ -69,7 +65,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   useLayoutEffect(() => {
     const hide = mount({
       tabId: tab.id, signal: tab.signal, viewportId, applicationOrigin: window.location.origin,
-      initial: initial.current, initialUrl: initialUrl.current,
+      initial: initial.current, initialUrl: initialUrl.current, openRequest: openRequest.current,
       openTab: (url) => { tab.actions.openTab('browser', { params: { url }, revealIfOpened: false }) },
     })
     setMountEpoch(value => value + 1)
@@ -173,10 +169,10 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {isKern && frame.profile && target === undefined
             ? <div className={css.welcome}>
               <span className={css.globe}><IconGlobeOutlineRegular size={30} /></span>
-              <h2>{t(`profile.${frame.profile}`)} browser</h2>
-              <p>{profiles[frame.profile]} Only tabs you share are available to the agent.</p>
+              <h2>{t(`profile.${frame.profile}`)} {copy.browserNoun}</h2>
+              <p>{profiles[frame.profile]} {copy.controlInSettings}</p>
               <button type="button" onClick={focusAddress}>
-                <span>{t('address.placeholder')}</span><kbd>{isMac ? '⌘ L' : 'Ctrl L'}</kbd>
+                <span>{t('address.placeholder')}</span><kbd>{isMac ? copy.macShortcut : copy.shortcut}</kbd>
               </button>
             </div>
             : <div className={css.start}>{t(target === undefined ? 'start' : 'loading')}</div>}

@@ -6,7 +6,10 @@ import { DESKTOP_IPC } from './ipc.ts'
 
 /** Narrow main-process capability. Guest lifetime management has no access to host IPC. */
 interface GuestAgent {
-  control(owner: WebContents, guest: WebContents, lease: DesktopBrowserLeaseId, decision: unknown): boolean
+  control(owner: WebContents, guest: WebContents, lease: DesktopBrowserLeaseId, decision: unknown, partition: string): boolean
+  stop(lease: DesktopBrowserLeaseId): void
+  cancelOpen(owner: WebContents): void
+  attachOpen(owner: WebContents, guest: WebContents, lease: DesktopBrowserLeaseId, partition: string, request: unknown): boolean
   revoke(lease: DesktopBrowserLeaseId): void
   navigate(lease: DesktopBrowserLeaseId, url: string): void
   permitsRedirect(lease: DesktopBrowserLeaseId, url: string): boolean
@@ -15,6 +18,7 @@ interface GuestAgent {
 interface GuestLease {
   readonly owner: WebContents
   readonly partition: string
+  openRequest?: unknown
   attached: boolean
   guest?: WebContents
   releaseInput?: () => void
@@ -27,7 +31,7 @@ export class DesktopBrowserGuests {
     if (!this.agent || typeof id !== 'string' || process.env.KERN_DESKTOP !== '1') return false
     const lease = this.leases.get(id as DesktopBrowserLeaseId)
     return !!lease?.guest && lease.owner === owner
-      && this.agent.control(owner, lease.guest, id as DesktopBrowserLeaseId, decision)
+      && this.agent.control(owner, lease.guest, id as DesktopBrowserLeaseId, decision, lease.partition)
   }
 
   private readonly partitions = new Set<string>()
@@ -44,9 +48,10 @@ export class DesktopBrowserGuests {
    * @param owner - authenticated primary application WebContents.
    * @param workspace - workspace identity received over IPC.
    * @param profile - identity, never a renderer-supplied partition name.
+   * @param request - one-time approval for agent-created Personal tabs, absent for user navigation.
    * @returns opaque lease and the partition approved for it.
    */
-  acquire(owner: WebContents, workspace: unknown, profile: unknown = 'personal'): DesktopBrowserReservation {
+  acquire(owner: WebContents, workspace: unknown, profile: unknown = 'personal', request?: unknown): DesktopBrowserReservation {
     if (typeof workspace !== 'string' || workspace.length === 0 || workspace.length > 4096) {
       throw new Error('desktop browser: a workspace storage identity is required')
     }
@@ -62,7 +67,7 @@ export class DesktopBrowserGuests {
       if (profile !== 'temporary') this.partitions.add(partition)
     }
     const lease = randomUUID() as DesktopBrowserLeaseId
-    this.leases.set(lease, { owner, partition, attached: false })
+    this.leases.set(lease, { owner, partition, attached: false, openRequest: request })
     return { lease, partition }
   }
 
@@ -106,7 +111,8 @@ export class DesktopBrowserGuests {
     const owner = window.webContents
     owner.on('before-input-event', (_event, input) => {
       if (input.type !== 'keyDown' || input.key !== 'Escape') return
-      for (const [id, lease] of this.leases) if (lease.owner === owner) this.agent?.revoke(id)
+      this.agent?.cancelOpen(owner)
+      for (const [id, lease] of this.leases) if (lease.owner === owner) this.agent?.stop(id)
     })
     owner.on('will-attach-webview', (event, preferences, params) => {
       const id = typeof params.src === 'string' && params.src.startsWith('about:blank#')
@@ -142,6 +148,12 @@ export class DesktopBrowserGuests {
           guest.close({ waitForBeforeUnload: false })
           return
         }
+        if (lease.openRequest !== undefined && !this.agent?.attachOpen(owner, guest, id, lease.partition, lease.openRequest)) {
+          this.leases.delete(id)
+          guest.close({ waitForBeforeUnload: false })
+          return
+        }
+        delete lease.openRequest
         lease.guest = guest
         attachedLease = id
         const detach = attachInput(guest, id)
@@ -151,7 +163,10 @@ export class DesktopBrowserGuests {
         const loaded = (_event: unknown, url: string): void => { this.agent?.navigate(id, url) }
         const browserKey = (event: Electron.Event, input: Electron.Input): void => {
           if (input.type !== 'keyDown') return
-          if (input.key === 'Escape') this.agent?.revoke(id)
+          if (input.key === 'Escape') {
+            this.agent?.cancelOpen(owner)
+            this.agent?.stop(id)
+          }
           // Reserve the location shortcut only in the browser. The terminal owns Ctrl+L elsewhere.
           if (input.code !== 'KeyL' || process.env.KERN_DESKTOP !== '1' || event.defaultPrevented
             || input.isComposing || input.alt || input.shift || !guest.isFocused() || owner.isDestroyed()) return

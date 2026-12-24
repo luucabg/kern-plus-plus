@@ -25,6 +25,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private ready = false
   private pending: BrowserTarget | undefined
   private revision = 0
+  private openRequest: string | undefined
   private firstDocument = true
   private profile: DesktopBrowserProfile
   private checkpoint: BrowserTarget | undefined
@@ -41,6 +42,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   constructor(private readonly options: BrowserPageOptions, private readonly bridge: DesktopBrowserBridge,
     private readonly workspace: (signal: AbortSignal) => Promise<string>,
     private readonly presentation: ElectronWebviewPresentation) {
+    this.openRequest = options.openRequest
     this.checkpoint = currentBrowserTarget(options.initial)
     this.profile = options.initial?.profile === 'workspace' ? 'workspace' : 'personal'
     this.store = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), profile: this.profile })
@@ -83,6 +85,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     const mounted = this.attachment !== undefined
     this.detach()
     this.profile = profile
+    this.openRequest = undefined
     this.pending = undefined
     this.checkpoint = undefined
     this.store.set({ ...emptyBrowserFrame(), profile })
@@ -164,8 +167,10 @@ export class ElectronWebViewImpl implements BrowserFrame {
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
     this.workspaceKey ??= await this.workspace(attachmentSignal)
     if (attachmentSignal.aborted) return
-    const reservation = this.profile === 'personal' ? await this.bridge.acquire(this.workspaceKey)
-      : await this.bridge.acquire(this.workspaceKey, this.profile)
+    const request = this.openRequest
+    this.openRequest = undefined
+    const reservation = request ? await this.bridge.acquire(this.workspaceKey, this.profile, request)
+      : this.profile === 'personal' ? await this.bridge.acquire(this.workspaceKey) : await this.bridge.acquire(this.workspaceKey, this.profile)
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease

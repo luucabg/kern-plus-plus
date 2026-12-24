@@ -1,0 +1,87 @@
+/* Match the desktop settings shell. Labels reflow before the native pickers lose room. */
+.section {
+  max-width: 720px;
+  color: var(--kern-foreground);
+  container-type: inline-size;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.section h2, .section h3, .section p, .section ul { margin: 0; }
+.section h2 { font-size: 20px; font-weight: 550; line-height: 27px; letter-spacing: -.025em; }
+.section h3 { font-weight: 550; font-size: 14px; line-height: 21px; }
+.section p { margin-top: 4px; color: var(--kern-muted); text-wrap: pretty; }
+.section kbd {
+  font: inherit;
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 1px 5px;
+  border: 1px solid var(--kern-line);
+}
+.content { min-width: 0; border: 0; padding: 0; margin: 12px 0 0; }
+.row, .add, .section li, .buttons, .site { display: flex; align-items: center; gap: 8px; }
+.row {
+  padding: 18px 0;
+  gap: 24px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--kern-line);
+}
+.section button, .section input, .choice select {
+  display: block;
+  box-sizing: border-box;
+  min-height: 35px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 9px;
+  padding: 6px 11px;
+  color: inherit;
+  background: var(--kern-hover);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  transition: background-color .14s, border-color .14s;
+}
+.choice { position: relative; flex: none; max-width: 100%; }
+.choice select { appearance: none; width: 100%; padding-right: 32px; }
+.choice option { background: var(--kern-panel); color: var(--kern-foreground); }
+.choice svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.section input { flex: 1; background: var(--kern-field); border-color: var(--kern-line); cursor: text; }
+.section input::placeholder { color: var(--kern-muted); }
+.section button:hover:enabled, .choice select:hover:enabled { border-color: var(--kern-edge); }
+.section :is(input, button, select):focus-visible { outline: 2px solid var(--kern-accent); outline-offset: 2px; }
+.section button:disabled { opacity: .48; cursor: default; }
+.section .primary { color: var(--kern-accent-ink); background: var(--kern-accent); font-weight: 550; }
+.section .primary:hover:enabled { background: color-mix(in srgb, var(--kern-accent) 87%, var(--kern-edge)); }
+.sites { margin-block: 22px 14px; }
+.add { margin-top: 14px; }
+.section ul { list-style: none; padding: 0; margin-top: 10px; }
+.section li { padding-block: 10px; border-bottom: 1px solid var(--kern-line); }
+.site { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.site svg { flex: none; color: var(--kern-muted); }
+.section .note { line-height: 1.6; font-size: 12px; }
+.error { margin-top: 10px; color: var(--dsw-alias-state-warn-label); }
+.warning { padding: 14px; border-radius: 12px; background: var(--kern-soft); }
+.buttons { justify-content: end; margin-top: 12px; flex-wrap: wrap; }
+@container (max-width: 485px) {
+  .row, .add, .section li { flex-wrap: wrap; gap: 10px; }
+  .row > div:first-child, .add input, .site { flex: 1 1 100%; }
+  .add .choice, .section li .choice { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .section button, .section input, .choice select { transition: none; }
+}
+
+.destination {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--kern-soft);
+  color: var(--kern-foreground);
+  font-size: 15px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.destination svg { flex: none; color: var(--kern-accent); }
+.explanation { margin: 0; color: var(--kern-muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }

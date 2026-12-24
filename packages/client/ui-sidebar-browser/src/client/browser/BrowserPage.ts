@@ -5,6 +5,8 @@ import type { BrowserTabState } from './BrowserPersistence.ts'
 
 /** Provider construction inputs; persistence does not enter the live navigation interface. */
 export interface BrowserPageOptions {
+  /** One fresh desktop tab only. Never included in the persisted navigation checkpoint. */
+  readonly openRequest?: string | undefined
   readonly initial: BrowserTabState | undefined
   readonly persist: (state: BrowserTabState) => void
   readonly openRequested: (url: string) => void

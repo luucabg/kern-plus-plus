@@ -22,6 +22,8 @@ it.each([true, false])('keeps chat independent of project tools and paths (Kern 
   if (desktop) {
     expect(prompt).toContain('{{model}}')
     expect(prompt).toContain('Kern++')
+    expect(prompt).toContain('browser_tab')
+    expect(prompt).toContain('declined requests')
     expect(prompt).not.toContain('DeepSeek')
   } else expect(prompt).toContain('DeepSeek')
 })
@@ -33,7 +35,7 @@ it.each(['standard', 'ptc'])('scopes the %s coding guidance to Kern desktop', as
   const sdk = parseEntryYaml(await readFile(new URL('../../sdk-app/cordis.patch.yml', import.meta.url), 'utf8')) as Row[]
   const sdkPrefix = sdk.find(row => row.id === 'system-prompt')!.config['personaPrefix']
   expect(interpolate({ process: { env: {} } }, prefix)).toBe(sdkPrefix)
-  const desktop = interpolate({ process: { env: { KERN_DESKTOP: '1' } } }, prefix)
+  const desktop: unknown = interpolate({ process: { env: { KERN_DESKTOP: '1' } } }, prefix)
   expect(desktop).toContain('{{model}}')
   expect(desktop).toContain('reproduce the failure before changing code')
   expect(desktop).toContain('observed evidence')

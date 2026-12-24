@@ -5,6 +5,9 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import { installSiteRequests } from './view/OpenSite.tsx'
+import { BrowserSettings, BrowserIcon, browserSettingsBridge } from './view/BrowserSettings.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { BrowserBody, type BrowserBodyProps } from './view/BrowserBody.tsx'
@@ -33,7 +36,7 @@ export type { BrowserAddressFailure, BrowserAddressResult, BrowserTarget } from 
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   interface SidebarRightTabParamsMap {
     /** Optional initial Browser URL. */
-    browser: { readonly url?: string }
+    browser: { readonly url?: string; readonly openRequest?: string }
   }
 }
 
@@ -71,6 +74,16 @@ export function apply(ctx: Context): void {
     dshDesktop?: { readonly protocolVersion: number; readonly browser?: DesktopBrowserBridge }
   }).dshDesktop
   const desktop = carrier?.protocolVersion === 1 ? carrier.browser : undefined
+  if (process.env.DSH_CLIENT_TITLE === 'Kern++' && desktop?.permissions) {
+    const injectPermissions = browserSettingsBridge(desktop.permissions)
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'browser', order: 15, label: () => t('type.label'), inject: injectPermissions,
+    }, BrowserSettings))
+    ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'browser',
+    }, BrowserIcon))
+  }
+  if (process.env.DSH_CLIENT_TITLE === 'Kern++' && desktop) installSiteRequests(ctx, desktop)
   ctx.effect(() => ctx.locale.register(namespace, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-browser.copy')
   ctx.effect(() => ctx.sidebarRightTabs.register({ ...browserDefinition(t), keepMounted: desktop !== undefined }), 'ui-sidebar-browser.type')
   const installFrames = (scope: Context, factory: (sessionId: BrowserBodyProps['sessionId']) => BrowserPageFactory): void => {
@@ -90,7 +103,7 @@ export function apply(ctx: Context): void {
         }
         const controller = createBrowserControllers(actions, factory(sessionId), tabId =>
           openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId),
-          () => scope.get('modelDirectories')?.directoryFor(sessionId).store)
+        () => scope.get('modelDirectories')?.directoryFor(sessionId).store)
         controllers.set(sessionId, controller)
         return controller
       },
