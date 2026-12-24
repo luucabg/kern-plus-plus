@@ -5921,9 +5921,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when `limits` is not a valid configuration.'],
       },
       {
-        signature: 'pruneSession(session: Session, through?: SessionSeq): PruneResult',
+        signature: 'pruneSession(session: Session, selection?: SessionSeq | ReadonlySet<SessionSeq>): PruneResult',
         description: 'Prune every over-budget tool result from one stable current-surface snapshot. Each replacement preserves the complete event data except for `content`, cites the shadowed node so replay can recover the replacement input, and is immediately preceded by a `compaction/prune` shadow-price event pricing the shadowed node through the injected token meter, so pure consumers can subtract it without per-node state.',
-        parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }, { name: 'through', description: 'last eligible surface seq in display order. A stale boundary disables pruning.' }],
+        parameters: [{ name: 'session', description: 'session whose current surface is rewritten.' }, { name: 'selection', description: 'last eligible surface seq in display order, or the exact set to prune. Stale seqs never select other nodes.' }],
         returns: 'landed replacements and aggregate Unicode-code-point savings.',
         throws: ['when the session rejects a replacement; replacements committed earlier in the pass remain durable.'],
       },

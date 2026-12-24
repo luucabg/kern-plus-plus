@@ -135,16 +135,17 @@ export class ToolResultPruner extends Service {
    * shadowed node through the injected token meter, so pure consumers can
    * subtract it without per-node state.
    * @param session - session whose current surface is rewritten.
-   * @param through - last eligible surface seq in display order. A stale boundary disables pruning.
+   * @param selection - last eligible surface seq in display order, or the exact set to prune. Stale seqs never select other nodes.
    * @returns landed replacements and aggregate Unicode-code-point savings.
    * @throws when the session rejects a replacement; replacements committed
    * earlier in the pass remain durable.
    */
-  pruneSession(session: Session, through?: SessionSeq): PruneResult {
+  pruneSession(session: Session, selection?: SessionSeq | ReadonlySet<SessionSeq>): PruneResult {
     const candidates: SnapshotCandidate[] = []
     const nodes = session.surface.nodes
-    const count = through === undefined ? nodes.length : nodes.indexOf(through) + 1
+    const count = typeof selection === 'number' ? nodes.indexOf(selection) + 1 : nodes.length
     for (const seq of nodes.slice(0, count)) {
+      if (typeof selection === 'object' && !selection.has(seq)) continue
       // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       const event = session.eventAt(seq)
       /* v8 ignore next -- surface seqs are validated contiguous log references. */

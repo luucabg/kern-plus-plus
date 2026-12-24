@@ -243,12 +243,12 @@ pruneContent( blocks: readonly ContentBlock[], limits?: { thresholdChars: number
  * shadowed node through the injected token meter, so pure consumers can
  * subtract it without per-node state.
  * @param session - session whose current surface is rewritten.
- * @param through - last eligible surface seq in display order. A stale boundary disables pruning.
+ * @param selection - last eligible surface seq in display order, or the exact set to prune. Stale seqs never select other nodes.
  * @returns landed replacements and aggregate Unicode-code-point savings.
  * @throws when the session rejects a replacement; replacements committed
  * earlier in the pass remain durable.
  */
-pruneSession(session: Session, through?: SessionSeq): PruneResult
+pruneSession(session: Session, selection?: SessionSeq | ReadonlySet<SessionSeq>): PruneResult
 ```
 
 Types: [ContentBlock](llm-streaming.zh.md) · [Session](session.zh.md) · [SessionSeq](session.zh.md)

@@ -3912,6 +3912,118 @@ describe('automatic listener and loader composition', () => {
     expect(compact.calls).toHaveLength(0)
   })
 
+  /** A long single turn with a failed test, two consumed reports and one fresh result. */
+  async function longToolTurn(ctx: Context): Promise<Session> {
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('long-tool-turn') })
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      source: { kind: 'user' }, content: [{ type: 'text', text: 'Fix the failing integration test.' }],
+    }), { surfaceOp: 'append' })
+    const reports = ['failure '.repeat(140), 'trace '.repeat(5_000), 'newer '.repeat(200), 'unread '.repeat(160)]
+    for (const [index, text] of reports.entries()) {
+      const step = index + 1
+      const callId = brandString<ToolCallId>(`run-${step}`)
+      session.append('step/start', { turn: 1, step })
+      if (step === 1) session.append('request/header', { header: { config: { provider: MODEL, model: MODEL } }, reason: 'initial' })
+      session.append('assistant/message', {
+        turn: 1, step, stream: [],
+        message: createMessage({
+          role: 'assistant', source: { kind: 'model', provider: MODEL, model: MODEL },
+          content: [
+            { type: 'reasoning', text: `fixture-${step}` },
+            { type: 'tool-call', id: callId, name: 'test', arguments: '{}' },
+          ],
+        }),
+      }, { surfaceOp: 'append' })
+      session.append('tool/call', { turn: 1, step, callId, name: 'test', arguments: '{}' })
+      session.append('tool/result', { turn: 1, step, message: createToolResultMessage({
+        callId, isError: index === 0, content: [{ type: 'text', text }],
+      }) }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: 1, step })
+    }
+    return session
+  }
+
+  it('relieves single-turn pressure from the oldest successful read and restores the chain after restart', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const ctx = createContext(8_192)
+    onTestFinished(() => ctx.fiber.dispose())
+    void new ToolResultPruner(ctx, { thresholdChars: 800, headChars: 384, tailChars: 128 })
+    const compact = new TestCompactionEngine(ctx)
+    const session = await longToolTurn(ctx)
+    const original = session.deriveMessages()
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeGreaterThan(6_553)
+    await preStep(ctx, agent(session, MODEL))
+    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(6_553)
+    expect(compact.calls).toHaveLength(0)
+    const messages = session.deriveMessages()
+    expect(messages).toHaveLength(original.length)
+    expect(messages.filter((_, i) => i !== 4)).toEqual(original.filter((_, i) => i !== 4))
+    expect(messages[4]).toMatchObject({ role: 'tool', toolCallId: 'run-2' })
+    const report = 'trace '.repeat(5_000)
+    expect(messages[4]?.content).toEqual([{ type: 'text', text: report.slice(0, 384) + PRUNE_MARKER + report.slice(-128) }])
+    expect(session.surface.replaceGeneration).toBe(1)
+    const events = JSON.parse(JSON.stringify(session.snapshotEvents())) as ReturnType<Session['snapshotEvents']>
+    const { ctx: host } = await summarizerHarness([])
+    onTestFinished(() => host.fiber.dispose())
+    const restored = await createUnpublishedSession(host, { id: session.id, seed: events })
+    expect(restored.deriveMessages()).toEqual(messages)
+    expect(host.tokenMeter.measure(restored).totalTokens).toEqual(ctx.tokenMeter.measure(session).totalTokens)
+  })
+
+  it('avoids speculative trimming when even the shortest safe turn would not fit', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    void new ToolResultPruner(fixtureCtx)
+    const compact = new TestCompactionEngine(fixtureCtx)
+    const session = await longToolTurn(fixtureCtx)
+    const before = session.snapshotEvents()
+    await preStep(fixtureCtx, agent(session, MODEL))
+    expect(session.snapshotEvents()).toEqual(before)
+    expect(compact.calls).toHaveLength(0)
+  })
+
+  it('waits for the cut attempt to be recorded before trimming a long active turn for resend', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    void new ToolResultPruner(fixtureCtx)
+    void new TestCompactionEngine(fixtureCtx)
+    const session = await longToolTurn(fixtureCtx)
+    const owner = agent(session, MODEL)
+    const response = await agentEvents(fixtureCtx, owner).waterfall('agent/request-finish', {
+      turn: 1, step: 5, attemptId: brandString<LlmAttemptId>('cut:1'),
+      config: { provider: MODEL, model: MODEL },
+      reason: { kind: 'max-tokens', maxTokens: 1_024 },
+      startTime: 0, endTime: 0, retryPolicy: undefined, signal: SIGNAL,
+    }, () => Promise.resolve(undefined))
+    expect(session.surface.replaceGeneration).toBe(0)
+    if (response?.kind !== 'retry' || response.beforeResend === undefined) throw new Error('expected deferred recovery')
+    await response.beforeResend()
+    expect(session.surface.replaceGeneration).toBe(1)
+  })
+
+  it('retries a rejected tool-only turn after a durable trim and leaves Standard unchanged', async () => {
+    vi.stubEnv('KERN_DESKTOP', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    let mode: 'adaptive' | 'standard' = 'standard'
+    const ctx = fixtureCtx
+    ctx.provide('compactionMode', () => mode)
+    void new ToolResultPruner(ctx)
+    const compact = new TestCompactionEngine(ctx)
+    const session = await longToolTurn(ctx)
+    const owner = agent(session, MODEL)
+    const before = session.deriveMessages()
+    expect(await recover(ctx, owner, overflow())).toBe(false)
+    expect(session.deriveMessages()).toEqual(before)
+    mode = 'adaptive'
+    expect(await recover(ctx, owner, overflow())).toBe(true)
+    expect(session.surface.replaceGeneration).toBe(1)
+    expect(session.deriveMessages().at(-1)).toEqual(before.at(-1))
+    expect(await recover(ctx, owner, overflow())).toBe(false)
+    expect(compact.calls).toHaveLength(0)
+  })
+
   it('force-compacts below normal pressure for canonical overflow and retries only after replacement', async () => {
     const ctx = createContext(10_000)
     void new TestCompactionEngine(ctx, {

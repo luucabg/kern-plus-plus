@@ -17,6 +17,7 @@ import {
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
 import type { CompactionMode, CompactionResult } from '@deepseek-ai/dsh-compaction'
+import type ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, createUserMessage, errorChain, freezeMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message, ToolResultMessage, UserMessage } from '@deepseek-ai/dsh-llm'
@@ -201,6 +202,51 @@ function unreadStepIndex(
     start -= 1
   }
   return start
+}
+
+/**
+ * Select successful text results already consumed in the protected tool chain.
+ * Keep the whole batch that the latest assistant called, even when some peers
+ * have finished. The original result stays in the log after a replacement.
+ * @param session - conversation at a step boundary.
+ * @param measurement - prices of the current surface.
+ * @param meter - estimates each replacement with the same text heuristic.
+ * @param pruner - supplies the configured text budgets.
+ * @param budget - stop at the oldest sufficient set. A provider rejection has no reliable target.
+ * @returns exact surface sequences to shorten, or an empty set when no safe reduction fits.
+ */
+export function readResultTrims(
+  session: Session,
+  measurement: TokenMeasurement,
+  meter: TokenMeter,
+  pruner: ToolResultPruner,
+  budget?: number,
+): ReadonlySet<SessionSeq> {
+  const selected = new Set<SessionSeq>()
+  const surface = session.surface.nodes
+  const last = surface.at(-1)
+  if (last === undefined || !toolPairingBalancedAfter(session, last)) return selected
+  const start = unreadStepIndex(session, surface, 'request')
+  if (start === undefined) return selected
+  const reader = surface.findLastIndex(seq => isAssistantReply(session, surfaceEvent(session, seq)))
+  let remaining = measurement.totalTokens
+  for (let index = start; index < reader; index += 1) {
+    const node = measurement.nodes[index]
+    if (node === undefined || node.seq !== surface[index]) return new Set()
+    const event = surfaceEvent(session, node.seq)
+    if (event.type !== 'tool/result') continue
+    const message = session.deriveEventMessage(event)
+    if (message?.role !== 'tool' || message.isError === true || message.content.some(block => block.type !== 'text')) continue
+    const content = pruner.pruneContent(message.content)
+    if (content === null) continue
+    const saved = node.heuristicTokens - meter.estimateMessage({ ...message, content })
+    if (saved <= 0) continue
+    selected.add(node.seq)
+    remaining -= saved
+    if (budget !== undefined && remaining < budget) return selected
+  }
+  // Speculative pressure alone does not justify losing detail if the request still cannot fit.
+  return budget === undefined ? selected : new Set()
 }
 
 /**

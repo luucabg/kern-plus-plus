@@ -31,6 +31,7 @@ import {
 import {
   assertNoActiveCompaction,
   compactSurfaceRegion,
+  readResultTrims,
   selectCompactableRange,
 } from './region.ts'
 import { CHECKPOINT_OVERHEAD, isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
@@ -316,7 +317,12 @@ export class BasicCompactionEngine extends CompactionEngine {
 
       if (cut) {
         const measurement = this.ctx.tokenMeter.measure(agent.session)
-        if (checkpointRange(agent.session, measurement, this.mode, { overflow: true }) === null) return next()
+        const mode = this.mode
+        if (checkpointRange(agent.session, measurement, mode, { overflow: true }) === null) {
+          const pruner = this.ctx.get('toolResultPruner')
+          if (mode !== 'adaptive' || pruner === undefined
+            || readResultTrims(agent.session, measurement, this.ctx.tokenMeter, pruner).size === 0) return next()
+        }
         // A reply cut at a lowered output cap is sent again once, whether or not the compaction succeeds.
         this.overflowRetries.set(agent, retries + 1)
         return { kind: 'retry', beforeResend: async () => { await recover() } }
@@ -399,8 +405,16 @@ export class BasicCompactionEngine extends CompactionEngine {
           const prior = mode === undefined ? null : selectCompactableRange(agent.session, meter.measure(agent.session), 0, 'request')
           if (mode === undefined || prior !== null) prune.pruneSession(agent.session, prior?.end)
         }
-        const range = checkpointRange(agent.session, meter.measure(agent.session), mode, { overflow: true })
-        if (range === null) return null
+        const measurement = meter.measure(agent.session)
+        const range = checkpointRange(agent.session, measurement, mode, { overflow: true })
+        if (range === null) {
+          if (mode === 'adaptive' && prune !== undefined) {
+            assertNoActiveCompaction(agent.session, 'overflow recovery')
+            const selected = readResultTrims(agent.session, measurement, meter, prune)
+            if (selected.size > 0) prune.pruneSession(agent.session, selected)
+          }
+          return null
+        }
         if (mode === undefined) return this.compactRegion(range.start, range.end, agent, signal)
         return this.compactRange(range.start, range.end, agent, {
           owner: 'current-turn', stability: 'whole-surface', allowPrefix: true,
@@ -497,12 +511,25 @@ export class BasicCompactionEngine extends CompactionEngine {
       measurement = meter.measure(agent.session, header)
     }
     if (measurement.totalTokens < historyBudget) return null
-    if (summaryPaused) return null
+    // Prefer a checkpoint of older exchanges. Only shorten an active turn
+    // when the prefix alone cannot relieve pressure, without touching reasoning.
+    const trimToFit = (): boolean => {
+      if (mode !== 'adaptive' || prune === undefined || historyBudget <= 0) return false
+      const selected = readResultTrims(agent.session, measurement, meter, prune, historyBudget)
+      if (selected.size === 0) return false
+      prune.pruneSession(agent.session, selected)
+      measurement = meter.measure(agent.session, header)
+      return measurement.totalTokens < historyBudget
+    }
+    if (summaryPaused) {
+      trimToFit()
+      return null
+    }
 
     for (let pass = 0; ; pass += 1) {
       const range = checkpointRange(agent.session, measurement, mode, { retain: retention, budget: historyBudget })
       if (range === null) {
-        if (!requireBelowThreshold) return null
+        if (trimToFit() || !requireBelowThreshold) return null
         throw new Error(
           'no safe compaction range can reduce context below threshold '
           + `(${measurement.totalTokens} estimated tokens >= threshold ${historyBudget})`,
@@ -528,6 +555,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       const before = measurement.totalTokens
       measurement = meter.measure(agent.session, header)
       if (measurement.totalTokens < historyBudget) return result
+      if (result.shadowedRange.end === range.end && trimToFit()) return result
       // A size retry can commit a smaller prefix. Fold its checkpoint into
       // the next batch only while it frees space and pressure still requires it.
       if (mode !== 'adaptive' || result.shadowedRange.end === range.end
