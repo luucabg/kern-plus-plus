@@ -12,11 +12,21 @@ function pytestFailure(text: string): boolean {
 }
 
 // Only paired runner signatures. Quoted errors and arbitrary "failed" lines are common in build logs.
-function failedTests(text: string): boolean {
-  return pytestFailure(text)
-    || (/^(?:#|ℹ) tests \d+\r?$/mu.test(text) && /^(?:#|ℹ) fail [1-9]\d*\r?$/mu.test(text))
-    || (/^Ran \d+ tests? in [\d.]+s\r?$/mu.test(text) && /^FAILED \((?:failures|errors)=[1-9]/mu.test(text))
-    || /^test result: FAILED\. \d+ passed; [1-9]\d* failed;/mu.test(text)
+function failureKind(text: string): 'assertion' | 'other' | undefined {
+  if (!text) return undefined
+  if (pytestFailure(text)) {
+    return /^FAILED \S/mu.test(text) && /^E[ \t]+(?:assert[ \t]|AssertionError\b)/mu.test(text) ? 'assertion' : 'other'
+  }
+  if (/^(?:#|ℹ) tests \d+\r?$/mu.test(text) && /^(?:#|ℹ) fail [1-9]\d*\r?$/mu.test(text)) {
+    return /^[ \t]+code: 'ERR_ASSERTION',?\r?$/mu.test(text) ? 'assertion' : 'other'
+  }
+  if (/^Ran \d+ tests? in [\d.]+s\r?$/mu.test(text) && /^FAILED \((?:failures|errors)=[1-9]/mu.test(text)) {
+    return /^FAILED \(failures=[1-9]/mu.test(text) && /^AssertionError(?:[:\r]|$)/mu.test(text) ? 'assertion' : 'other'
+  }
+  if (/^test result: FAILED\. \d+ passed; [1-9]\d* failed;/mu.test(text)) {
+    return /^assertion (?:`[^\r\n]+` )?failed\b/mu.test(text) ? 'assertion' : 'other'
+  }
+  return undefined
 }
 
 // Keep all test names, local values before the frames, exceptions and assertion diffs.
@@ -75,10 +85,15 @@ export function inspectTestReport(result: Finished): { stdout?: string; notice?:
     || stdout.truncated || stderr.truncated || result.sandbox?.runnerFailed
     || stdout.text.includes('[Kern++') || stderr.text.includes('[Kern++')) return {}
   const notes: string[] = []
-  if (result.exitCode === 0 && (failedTests(stdout.text) || failedTests(stderr.text))) {
+  const out = failureKind(stdout.text)
+  const err = failureKind(stderr.text)
+  if (result.exitCode === 0 && (out || err)) {
     notes.push('Test failures reported despite shell exit 0. Check each test run separately. A later command can mask an earlier failure.')
   }
-  const report = pytestFailure(stdout.text) ? pytestFrames(stdout.text) : undefined
+  if (out === 'assertion' || err === 'assertion') {
+    notes.push('Before changing an assertion, verify the expected behavior against the requirement or an independent example. Compare equivalent cases and check for unintended effects.')
+  }
+  const report = out && pytestFailure(stdout.text) ? pytestFrames(stdout.text) : undefined
   if (report?.deniedTemp && result.sandbox?.mode === 'workspace-write') {
     notes.push('Access denied during pytest temporary directory setup. Separate setup errors from failed assertions. Check unaffected cases and report blocked tests. Do not change permissions.')
   }

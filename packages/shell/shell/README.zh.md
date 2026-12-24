@@ -37,7 +37,7 @@ const result = await execution.result()
 console.log(result.exitCode, result.stdout.text)
 ```
 
-在 Kern++ 桌面端，`bash` 和 `pwsh` 的前台渲染器调用 `inspectTestReport`。它可标出成功退出但仍含 pytest、unittest、Node 或 Rust 测试失败摘要的文本，并用编号引用同一份 pytest 标准输出中完全重复的堆栈帧。原始执行结果和退出码保持不变。中断、截断或包含保留标记的输出不做此处理。
+在 Kern++ 桌面端，`bash` 和 `pwsh` 的前台渲染器调用 `inspectTestReport`。它可标出成功退出但仍含 pytest、unittest、Node 或 Rust 测试失败摘要的文本，并用编号引用同一份 pytest 标准输出中完全重复的堆栈帧。若同一输出流中有匹配的失败摘要和断言诊断，工具会简短提醒代理在修改测试前独立核实预期行为。原始执行结果和退出码保持不变。中断、截断或包含保留标记的输出不做此处理。
 
 ### 后台进程
 

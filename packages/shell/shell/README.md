@@ -37,7 +37,7 @@ const result = await execution.result()
 console.log(result.exitCode, result.stdout.text)
 ```
 
-On Kern++ desktop, the `bash` and `pwsh` foreground renderers use `inspectTestReport`. It flags recognizable pytest, unittest, Node and Rust failure summaries even when the shell exits successfully. A numbered reference can replace an exact repetition of a pytest stack in one stdout. The executor result and exit code stay intact. Interrupted, truncated and marker-conflicting output bypasses this processing.
+On Kern++ desktop, the `bash` and `pwsh` foreground renderers use `inspectTestReport`. It flags recognizable pytest, unittest, Node and Rust failure summaries even when the shell exits successfully. When a failure summary and an assertion diagnostic agree, a short reminder asks the agent to check the expectation against independent evidence before revising a test. A numbered reference can replace an exact repetition of a pytest stack in one stdout. The executor result and exit code stay intact. Interrupted, truncated and marker-conflicting output bypasses this processing.
 
 ### Background processes
 

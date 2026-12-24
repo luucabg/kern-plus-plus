@@ -688,6 +688,7 @@ describe('sandbox escalation through ctx.approval', () => {
       expect(text).toContain('exit $LASTEXITCODE')
       expect(text).toContain('if ($LASTEXITCODE) { exit $LASTEXITCODE }')
       expect(text).toContain('Use a focused probe to resolve uncertain behavior.')
+      expect(text).toContain('\n@\'\nprint(42)\n\'@ | python -\n')
       expect(text).toContain('spawnSync')
       expect(text).toContain('result.error')
       expect(text).toContain('file descriptors')
@@ -1256,6 +1257,7 @@ describe('renderPwshResult sandbox markers', () => {
       const error = renderPwshResult({ ...sample, exitCode: 1 })
       expect(error.endsWith('[exit code: 1]')).toBe(true)
       expect(error).not.toContain('shell exit 0')
+      expect(error).toContain('Before changing an assertion')
       expect(renderPwshResult({ ...sample, sandbox: { ...sample.sandbox, mode: 'read-only' } }))
         .not.toContain('pytest temporary directory setup')
       const collision = '[Kern++ same pytest frames 1]\n' + stdout
