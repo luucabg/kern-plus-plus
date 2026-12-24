@@ -887,8 +887,41 @@ describe('read caps are plugin config', () => {
     return { ctx, fs: ctx.fs as FakeFs }
   }
 
+  it('returns a small window from a literal match with real line numbers and a normal continuation', async () => {
+    const { ctx, fs } = await setupWith({ readAnchorLimit: 2, readStreamMinSize: 1 })
+    fs.files.set('key:a.txt', 'early\nfoo\nbar\nbaz\nlast')
+    const result = await call(ctx, 'read', { file_path: 'a.txt', anchor: 'bar' })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toContain('3: bar\n4: baz\n\n(Showing lines 3-4 of 5. Use offset=5 to continue.)')
+    expect(result.meta).toMatchObject({ offset: 3, totalLines: 5 })
+    const read = ctx.tools.get('read')
+    const args = { file_path: 'a.txt', anchor: 'bar', limit: 2 }
+    expect(read?.presentCall?.(args)).toMatchObject({ title: 'Read a.txt', locations: [{ path: 'a.txt' }] })
+    expect(read?.presentResult?.(args, result)).toMatchObject({ card: 'read', offset: 3, totalLines: 5 })
+    const more = await call(ctx, 'read', { file_path: 'a.txt', anchor: 'bar', limit: 3 })
+    expect(text(more)).toContain('5: last')
+    expect(text(await call(ctx, 'read', { file_path: 'a.txt' }))).toContain('1: early')
+  })
+
+  it('does not establish an edit observation for an invalid, missing, or unreadable anchor', async () => {
+    const { ctx, fs } = await setupWith({ readLimit: 1, readAnchorLimit: 80, readMaxBytes: 5 })
+    const session = { header: {} }
+    fs.files.set('key:a.txt', 'one\ntoo long\nlast')
+    for (const anchor of ['', ' ', 'one\ntwo', 'missing', 'too long']) {
+      const attempt = await call(ctx, 'read', { file_path: 'a.txt', anchor }, { session })
+      expect(attempt.isError).toBe(true)
+      if (anchor === 'missing') expect(text(attempt)).toContain('anchor')
+    }
+    const edit = { file_path: 'a.txt', old_string: 'one', new_string: 'two' }
+    expect((await call(ctx, 'edit', edit, { session })).isError).toBe(true)
+    const result = await call(ctx, 'read', { file_path: 'a.txt', anchor: 'one' }, { session })
+    expect(text(result)).toContain('Showing lines 1-1 of 3')
+    expect((await call(ctx, 'edit', edit, { session })).isError).toBe(false)
+  })
+
   it('a configured readLimit is both the default and the cap, and the schema names it', async () => {
-    const { ctx, fs } = await setupWith({ readLimit: 2 })
+    const { ctx, fs } = await setupWith({ readLimit: 2, readAnchorLimit: 0 })
+    expect(JSON.stringify(ctx.tools.getAll().find(s => s.name === 'read'))).not.toContain('"anchor"')
     fs.files.set('key:a.txt', 'one\ntwo\nthree\nfour')
     const result = await call(ctx, 'read', { file_path: 'a.txt' })
     expect(text(result)).toContain('(Showing lines 1-2 of 4. Use offset=3 to continue.)')
@@ -932,6 +965,8 @@ describe('read caps are plugin config', () => {
   it.each([
     ['readLimit', { readLimit: 0 }],
     ['readLimit', { readLimit: 2.5 }],
+    ['readAnchorLimit', { readAnchorLimit: -1 }],
+    ['readAnchorLimit', { readAnchorLimit: 0.5 }],
     ['readMaxLineLength', { readMaxLineLength: -1 }],
     ['readMaxBytes', { readMaxBytes: Number.NaN }],
     ['readStreamMinSize', { readStreamMinSize: 0 }],

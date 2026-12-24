@@ -24,6 +24,8 @@ export const STREAM_MIN_SIZE = 10 * 1024 * 1024
 
 /** Resolved read-tool caps — plugin config after defaulting (see `Config` in index.ts). */
 export interface ReadToolCaps {
+  /** Anchored default line count, or zero to omit anchors. */
+  anchorLimit: number
   /** Default and maximum number of lines returned by one call. */
   limit: number
   /** Maximum characters returned for a single line. */
@@ -36,6 +38,7 @@ export interface ReadToolCaps {
 
 /** Validated `read` arguments after defaulting. */
 interface ReadInput {
+  anchor?: string
   filePath: string
   offset: number
   limit: number
@@ -49,17 +52,24 @@ function parsePositiveInteger(value: number, name: string): number {
 }
 
 /**
- * Validate value constraints the schema DSL can't express. `maxLimit` is the deployment's line cap.
- * @param args - the schema-validated raw tool arguments; `offset`/`limit` must be positive integers when given.
- * @param maxLimit - the configured line cap: both the default `limit` and the largest one accepted.
- * @returns the validated input with `offset` defaulted to 1 and `limit` to `maxLimit`.
+ * Validate value constraints the schema DSL can't express. An offset bounds both search and display.
+ * @param args - schema-validated raw arguments. The anchor must be one nonblank line.
+ * @param caps - deployment limits including the shorter default for anchored windows.
+ * @returns the validated input with a 1-based offset and the applicable line limit.
  */
-export function parseReadArgs(args: { file_path: string; offset?: number; limit?: number }, maxLimit: number): ReadInput {
+export function parseReadArgs(
+  args: { file_path: string; offset?: number; limit?: number; anchor?: string }, caps: ReadToolCaps,
+): ReadInput {
   if (args.file_path.trim().length === 0) throw new ToolArgsError(['file_path must be a non-empty string'])
+  const { anchor } = args
+  if (anchor !== undefined && (!caps.anchorLimit || !anchor.trim() || /[\r\n]/u.test(anchor) || anchor.length > caps.maxLineLength)) {
+    throw new ToolArgsError(['anchor must be a nonblank single-line literal within the line preview limit'])
+  }
   const offset = args.offset === undefined ? 1 : parsePositiveInteger(args.offset, 'offset')
-  const limit = args.limit === undefined ? maxLimit : parsePositiveInteger(args.limit, 'limit')
-  if (limit > maxLimit) throw new ToolArgsError([`limit must be less than or equal to ${maxLimit}`])
-  return { filePath: args.file_path, offset, limit }
+  const defaultLimit = anchor === undefined ? caps.limit : caps.anchorLimit
+  const limit = args.limit === undefined ? defaultLimit : parsePositiveInteger(args.limit, 'limit')
+  if (limit > caps.limit) throw new ToolArgsError([`limit must be less than or equal to ${caps.limit}`])
+  return { filePath: args.file_path, offset, limit, ...(anchor === undefined ? {} : { anchor }) }
 }
 
 async function loadReadChunks(
@@ -105,6 +115,12 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
       file_path: { type: 'string', required: true, description: 'Path to read, resolved by the filesystem backend.' },
       offset: { type: 'number', description: '1-based first line to return. Defaults to 1.' },
       limit: { type: 'number', description: `Maximum number of lines to return. Defaults to ${caps.limit}.` },
+      ...caps.anchorLimit === 0 ? {} : {
+        anchor: {
+          type: 'string' as const,
+          description: `Start at the first line preview containing this exact, case-sensitive text from offset. For known definitions. Defaults to ${caps.anchorLimit} lines.`,
+        },
+      },
     },
     output: {
       schema: {
@@ -129,7 +145,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
         },
       },
       render: (args, value) => {
-        const input = parseReadArgs(args, caps.limit)
+        const input = parseReadArgs(args, caps)
         const endLine = value.lines.at(-1)?.number ?? Math.max(0, value.offset - 1)
         const truncatedByBytes = value.lines.length < input.limit && endLine < value.totalLines
         return [{
@@ -160,18 +176,18 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
     isConcurrencySafe: () => true,
     host: 'bound',
     async execute(args, exec) {
-      const input = parseReadArgs(args, caps.limit)
+      const input = parseReadArgs(args, caps)
       const files = await selection.files(exec)
       const { target, info, chunks } = await loadReadChunks(ctx, files, exec, input.filePath, caps.streamMinSize)
       const window = await buildWindow(
         chunks,
-        { offset: input.offset, limit: input.limit, maxLineLength: caps.maxLineLength, maxBytes: caps.maxBytes },
+        { ...input, maxLineLength: caps.maxLineLength, maxBytes: caps.maxBytes },
         target.displayPath,
       )
 
       const outcome = {
         path: files.fs.processPath(target),
-        offset: input.offset,
+        offset: window.lines[0]?.number ?? input.offset,
         lines: window.lines,
         totalLines: window.totalLines,
       }
@@ -213,6 +229,9 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
     // read's offset (defaulting to 1). The window reflects raw args, so an omitted limit keeps
     // the title bare instead of smuggling config into this pure presenter.
     presentCall(args): GenericCallView {
+      if (args.anchor !== undefined) {
+        return { card: 'generic', title: `Read ${args.file_path}`, kind: 'read', locations: [{ path: args.file_path }] }
+      }
       const { offset, limit } = args
       const window = limit !== undefined && limit > 0
         ? ` (${offset ?? 1} - ${(offset ?? 1) + limit - 1})`

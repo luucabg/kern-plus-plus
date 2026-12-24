@@ -40,6 +40,8 @@ export interface Config {
   applyPatch?: boolean
   /** Default and maximum number of lines returned by one `read` call. */
   readLimit?: number
+  /** Default lines for anchored reads, capped at readLimit. Zero omits the option from the tool. */
+  readAnchorLimit?: number
   /** Maximum characters returned for a single line before truncation. */
   readMaxLineLength?: number
   /** Maximum bytes returned for the selected lines of one `read` call. */
@@ -55,6 +57,7 @@ export const Config: z<Config> = z.object({
   edit: z.boolean().default(true),
   applyPatch: z.boolean(),
   readLimit: z.number().default(READ_LIMIT),
+  readAnchorLimit: z.number().default(process.env.KERN_DESKTOP === '1' ? 80 : 0),
   readMaxLineLength: z.number().default(READ_MAX_LINE_LENGTH),
   readMaxBytes: z.number().default(READ_MAX_BYTES),
   readStreamMinSize: z.number().default(STREAM_MIN_SIZE),
@@ -83,6 +86,7 @@ export function apply(ctx: Context, config: Config): void {
   // schemastery (Config) has already filled every defaulted field.
   const resolved = resolveConfig(config as ParsedConfig)
   assertPositiveInteger('readLimit', resolved.readLimit)
+  if (resolved.readAnchorLimit !== 0) assertPositiveInteger('readAnchorLimit', resolved.readAnchorLimit)
   assertPositiveInteger('readMaxLineLength', resolved.readMaxLineLength)
   assertPositiveInteger('readMaxBytes', resolved.readMaxBytes)
   assertPositiveInteger('readStreamMinSize', resolved.readStreamMinSize)
@@ -90,6 +94,7 @@ export function apply(ctx: Context, config: Config): void {
   if (resolved.read) {
     applyReadTool(ctx, {
       limit: resolved.readLimit,
+      anchorLimit: Math.min(resolved.readLimit, resolved.readAnchorLimit),
       maxLineLength: resolved.readMaxLineLength,
       maxBytes: resolved.readMaxBytes,
       streamMinSize: resolved.readStreamMinSize,

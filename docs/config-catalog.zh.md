@@ -5851,6 +5851,8 @@ export interface Config {
   applyPatch?: boolean
   /** Default and maximum number of lines returned by one `read` call. */
   readLimit?: number
+  /** Default lines for anchored reads, capped at readLimit. Zero omits the option from the tool. */
+  readAnchorLimit?: number
   /** Maximum characters returned for a single line before truncation. */
   readMaxLineLength?: number
   /** Maximum bytes returned for the selected lines of one `read` call. */

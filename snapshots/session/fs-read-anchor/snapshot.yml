@@ -1,0 +1,9 @@
+version: 1
+scenario: fs-read-anchor
+profile: headless
+composition: default
+recording: authored
+header:
+  class: fs-read-anchor
+  pin: true
+  systemPromptSource: text-turn

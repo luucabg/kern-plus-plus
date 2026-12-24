@@ -15,7 +15,9 @@ export const READ_MAX_BYTES = 50 * 1024
 
 /** Resolved read window. The consumer applies its defaults/caps before calling. */
 export interface ReadWindow {
-  /** 1-based first line to return. */
+  /** Optional case-sensitive literal in a line preview, searched from offset. */
+  anchor?: string
+  /** 1-based first line to return or search for the anchor. */
   offset: number
   /** Maximum number of lines to return. */
   limit: number
@@ -45,7 +47,7 @@ export interface WindowResult {
 
 /** Outcome of a bounded text read — what {@link formatReadOutput} renders. */
 export interface FileReadOutcome {
-  /** 1-based first line requested. */
+  /** 1-based first line of the resolved window. */
   offset: number
   /** Returned lines, already numbered. */
   lines: FileTextLine[]
@@ -79,9 +81,7 @@ function wantsNextLine(acc: WindowAccumulator, request: ReadWindow): boolean {
 }
 
 function consumeLine(acc: WindowAccumulator, rawLine: string, request: ReadWindow): void {
-  const wanted = wantsNextLine(acc, request)
   acc.totalLines += 1
-  if (!wanted) return
 
   const text = truncateLine(rawLine, request.maxLineLength)
   const bytes = lineByteSize(text, acc.lines.length)
@@ -100,6 +100,10 @@ function stripCarriageReturn(line: string): string {
 function finish(acc: WindowAccumulator, request: ReadWindow, displayPath: string): WindowResult {
   if (!acc.truncatedByBytes && request.offset > acc.totalLines && !(acc.totalLines === 0 && request.offset === 1)) {
     throw new FsError(`offset ${request.offset} is out of range for "${displayPath}" (${acc.totalLines} lines)`, 'FS_NOT_FOUND')
+  }
+  if (request.anchor !== undefined && acc.lines.length === 0) {
+    if (acc.truncatedByBytes) throw new FsError('Matched line exceeds the read byte limit', 'FS_TOO_LARGE')
+    throw new FsError(`No anchor match in line previews from line ${request.offset} of "${displayPath}". Try a shorter literal or grep.`, 'FS_NOT_FOUND')
   }
   return { lines: acc.lines, totalLines: acc.totalLines, truncatedByBytes: acc.truncatedByBytes }
 }
@@ -139,10 +143,15 @@ export async function buildWindow(
   }
 
   function flushLine(): void {
-    // A slice keeps its whole chunk alive, and kept lines outlive the read, so a line built from a
-    // slice is copied once; a UTF-16LE round trip keeps lone surrogates.
-    const line = lineHasSlice ? Buffer.from(lineBuffer, 'utf16le').toString('utf16le') : lineBuffer
-    consumeLine(acc, stripCarriageReturn(line), request)
+    const anchor = request.anchor
+    if (!wantsNextLine(acc, request)
+      || (anchor !== undefined && !acc.lines.length && !lineBuffer.slice(0, request.maxLineLength).includes(anchor))) {
+      acc.totalLines += 1
+    } else {
+      // Only detach a slice we keep. An earlier match could be hidden past the line preview limit.
+      const line = lineHasSlice ? Buffer.from(lineBuffer, 'utf16le').toString('utf16le') : lineBuffer
+      consumeLine(acc, stripCarriageReturn(line), request)
+    }
     lineBuffer = ''
     lineHasSlice = false
   }

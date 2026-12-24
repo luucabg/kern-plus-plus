@@ -1,0 +1,6 @@
+[match] early
+[MATCH] case
+match
+[match] green
+blue
+red

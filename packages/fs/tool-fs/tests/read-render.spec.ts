@@ -35,6 +35,25 @@ describe('buildWindow', () => {
     expect(result.truncatedByBytes).toBe(false)
   })
 
+  it('starts on the first literal anchor at or after offset, even across CRLF and chunk boundaries', async () => {
+    const source = 'rx[0]\r\nrx00\r\nRX[0]\r\n🪶 rx[0] = 4\r\nkeep\r\nnext'
+    const request = { ...READ_ALL, anchor: 'rx[0]', offset: 2, limit: 2 }
+    for (const input of [whole(source), chunked(source, 1)]) {
+      const result = await buildWindow(input, request, 'module.ts')
+      expect(result.lines).toEqual([{ number: 4, text: '🪶 rx[0] = 4' }, { number: 5, text: 'keep' }])
+      expect(result.totalLines).toBe(6)
+    }
+  })
+
+  it('keeps anchored reads within line and byte caps and never matches a hidden suffix', async () => {
+    const request = { ...READ_ALL, anchor: 'foo', maxBytes: 4, maxLineLength: 4 }
+    const result = await buildWindow(chunked('aaaaafoo\nfoo\nmore', 3), request, 'f')
+    expect(result).toEqual({ lines: [{ number: 2, text: 'foo' }], totalLines: 3, truncatedByBytes: true })
+    await expect(buildWindow(whole('aaaaafoo'), request, 'f')).rejects.toMatchObject({ code: 'FS_NOT_FOUND' })
+    await expect(buildWindow(whole(''), request, 'f')).rejects.toMatchObject({ code: 'FS_NOT_FOUND' })
+    await expect(buildWindow(whole('foo'), { ...request, maxBytes: 1 }, 'f')).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
+  })
+
   it('applies offset/limit', async () => {
     const result = await buildWindow(whole('one\ntwo\nthree\nfour'), { offset: 2, limit: 2, ...DEFAULT_CAPS }, 'f')
     expect(result.lines.map(l => l.number)).toEqual([2, 3])

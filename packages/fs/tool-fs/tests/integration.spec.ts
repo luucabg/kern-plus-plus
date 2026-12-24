@@ -254,6 +254,23 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
   })
 
   describe('the gate records only through the events (no method coupling)', () => {
+    it('an anchored read observes only success and keeps the usual stale-version guard', async () => {
+      await fiber.dispose()
+      fiber = await ctx.plugin(ToolFs, { readAnchorLimit: 1, readStreamMinSize: 1 })
+      const path = join(dir, 'a.txt')
+      const args = { file_path: 'a.txt', anchor: 'target' }
+      const edit = { file_path: 'a.txt', old_string: 'target', new_string: 'done' }
+      await writeFile(path, 'one\ntarget\nlast')
+      expect((await call('read', { ...args, anchor: 'absent' })).isError).toBe(true)
+      expect((await call('edit', edit)).error?.info?.code).toBe('FS_NOT_OBSERVED')
+      expect(text(await call('read', args))).toContain('2: target')
+      await writeFile(path, 'external change\ntarget\nlast')
+      expect((await call('edit', edit)).error?.info?.code).toBe('FS_STALE_VERSION')
+      expect((await call('read', args)).isError).toBe(false)
+      expect((await call('edit', edit)).isError).toBe(false)
+      expect(await readFile(path, 'utf8')).toBe('external change\ndone\nlast')
+    })
+
     it('a direct ctx.fs.readText records no observed-state, so a later edit rejects', async () => {
       await writeFile(join(dir, 'a.txt'), 'hello world')
       // Reach AROUND the tool — an explicit escape hatch for non-tool consumers.
@@ -363,7 +380,8 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
   })
 
   it('reports a host metadata fault as a typed filesystem failure', async () => {
-    await symlink(join(dir, 'loop'), join(dir, 'loop'))
+    // A directory junction triggers the same ELOOP on Windows without requiring symlink privileges.
+    await symlink(join(dir, 'loop'), join(dir, 'loop'), process.platform === 'win32' ? 'junction' : 'dir')
     const result = await call('read', { file_path: 'loop' })
     expect(result.isError).toBe(true)
     expect(result.error?.info).toEqual({ name: 'FsError', code: 'FS_IO_ERROR' })
