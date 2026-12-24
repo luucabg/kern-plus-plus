@@ -3,7 +3,7 @@ import { chmod, mkdir, symlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import { PtcInspectableValue, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -52,7 +52,7 @@ it('shows requested patch paths on desktop while preserving the native file hist
     if (result.isError) throw new Error('expected desktop commit')
     expect(result.content).toEqual([{ type: 'text', text: 'Success. Updated the following files:\nA created\nM renamed' }])
     expect(result.value).toMatchObject({
-      affectedPaths: expect.arrayContaining([resolve(t.workspace, 'old'), resolve(t.workspace, 'renamed')]),
+      affectedPaths: ['created', 'renamed', 'old'].map(name => resolve(t.workspace, name)),
       operations: [expect.objectContaining({ path: resolve(t.workspace, 'created') }),
         expect.objectContaining({ path: resolve(t.workspace, 'old'), destination: resolve(t.workspace, 'renamed') })],
     })
@@ -116,6 +116,41 @@ it('throws typed syntax and aggregated unread-file refusals without diffs', asyn
     + `- operation 2 (update ${resolve(t.workspace, 'b')}, patch line 6): cannot modify "${resolve(t.workspace, 'b')}": file has not been read — read the file, then retry` }])
   expect(result.meta).toBeUndefined()
   expect(await t.bytes('a')).toBe('old\n')
+})
+
+it.each(['@@', '@@ outdated heading'])('locates an unmatched desktop hunk (%s) without leaking text or recording a read', async (marker) => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const t = await setup()
+  const file = 'filler\r\n'.repeat(90) + 'function bill() {\r\n  const actual = 20\r\n  return actual\r\n}'
+  await t.file('billing.ts', file)
+  const read = vi.spyOn(t.fs, 'readText')
+  const change = ['*** Update File: billing.ts', marker, ' function bill() {', '-  const actual = 10',
+    '+  const actual = 15', '   return actual'].join('\n')
+  const result = await call(t, patch(add('another'), change))
+  expect(result.error?.info).toEqual({ name: 'FsError', code: 'FS_PATCH_MISMATCH' })
+  const diagnostic = JSON.stringify(result.content)
+  expect(diagnostic).toContain('Inspect the current file near line 91 (offset 85, limit 15)')
+  expect(diagnostic).not.toContain('actual = 20')
+  expect(diagnostic).not.toContain(JSON.stringify(t.workspace).slice(1, -1))
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(t.observations).toEqual([])
+  expect(await t.bytes('billing.ts')).toBe(file)
+  await expect(t.bytes('another')).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('omits hunk locations for ambiguous, conflicting and simulated file positions', async () => {
+  vi.stubEnv('KERN_DESKTOP', '1')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const t = await setup()
+  await t.file('repeat', 'function run() {\n}\nfunction run() {\n}\n')
+  await t.file('split', 'function run() {\n' + 'unrelated\n'.repeat(60) + '  return actual\n')
+  const mismatch = (path: string) => '*** Update File: ' + path + '\n@@\n function run() {\n-old\n+new\n   return actual'
+  const result = await call(t, patch(mismatch('repeat'), mismatch('split'), '*** Add File: other\n+function run() {', mismatch('other')))
+  expect(result.error?.info).toMatchObject({ code: 'FS_PATCH_MISMATCH' })
+  expect(JSON.stringify(result.content)).toContain('3 problems')
+  expect(JSON.stringify(result.content)).not.toContain('Inspect the current file')
+  await expect(t.bytes('other')).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it.skipIf(process.platform === 'win32')('preserves the symbolic-link refusal code', async () => {

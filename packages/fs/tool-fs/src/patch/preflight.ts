@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { FsInfo, FsTarget, FsTargetKey } from '@deepseek-ai/dsh-fs'
-import { applyHunks } from '@deepseek-ai/dsh-fs-patch'
+import { applyHunks, type HunkApplyFailure, type PatchHunk } from '@deepseek-ai/dsh-fs-patch'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { CallFiles } from '../exec-host.ts'
@@ -16,6 +16,43 @@ interface SimulatedFile {
   info: FsInfo | undefined
   content?: string
   touched: boolean
+}
+
+// A rejected edit can point the next read at its original file. Never quote the file or
+// turn a partial match into an edit. The search uses only the already admitted LF text.
+function inspectionHint(text: string, hunk: PatchHunk | undefined, failure: HunkApplyFailure): string {
+  if (!hunk || !hunk.oldLines.length || hunk.oldLines.length > 64) return ''
+  const positions = new Map<string, number>()
+  for (const line of hunk.oldLines) {
+    if (line.length <= 512 && line.trim().length >= 8) positions.set(line, 0)
+  }
+  if (!positions.size) return ''
+
+  // Count whole lines without splitting a large file a second time. -1 means ambiguous.
+  for (let start = 0, number = 1; start < text.length; number++) {
+    const lf = text.indexOf('\n', start)
+    const end = lf === -1 ? text.length : lf
+    if (end - start <= 512) {
+      const line = text.slice(start, end)
+      const seen = positions.get(line)
+      if (seen !== undefined) positions.set(line, seen === 0 ? number : -1)
+    }
+    start = end + 1
+  }
+
+  // Unique lines should agree on a single short window, even after a small insertion.
+  let first = Infinity
+  let last = 0
+  for (const [index, line] of hunk.oldLines.entries()) {
+    const number = positions.get(line)
+    if (number === undefined || number <= 0) continue
+    first = Math.min(first, number - index)
+    last = Math.max(last, number - index)
+  }
+  if (!Number.isFinite(first) || first <= (hunk.isEndOfFile ? 0 : failure.searchStart) || last - first > 4) return ''
+  const offset = Math.max(1, first - 6)
+  const limit = hunk.oldLines.length + 12 + last - first
+  return `\n  Inspect the current file near line ${first} (offset ${offset}, limit ${limit}) before retrying.`
 }
 
 class Preflight {
@@ -114,13 +151,17 @@ class Preflight {
           await this.destination(await this.state(operation.destination), operation.destination)
           this.failurePath = operation.target.displayPath
         }
-        const result = applyHunks(await this.content(state, operation.target), operation.hunks)
+        const before = await this.content(state, operation.target)
+        const result = applyHunks(before, operation.hunks)
         if (!result.ok) {
+          const hint = !state.touched && process.env.KERN_DESKTOP === '1'
+            ? inspectionHint(before, operation.hunks.find(hunk => hunk.lineNumber === result.failure.hunkLineNumber), result.failure)
+            : ''
           const first = result.failure.pattern.slice(0, 1).join('')
           const characters = Array.from(first)
           const preview = characters.length > 80 ? `${characters.slice(0, 80).join('')}…` : first
           return { code: 'FS_PATCH_MISMATCH', hunkLine: result.failure.hunkLineNumber,
-            message: `cannot patch "${operation.target.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match — ${preview}` }
+            message: `cannot patch "${operation.target.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match — ${preview}${hint}` }
         }
         if (operation.kind === 'move') {
           this.publish(operation.destination, result.after)

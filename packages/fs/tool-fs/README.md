@@ -140,6 +140,8 @@ The internal patch executor accepts a raw patch and an already resolved sandbox 
 
 Patch preflight reads never emit `fs/observed`. The first preflight operation on a target dispatches its intent; later operations on that target use the simulated state. Each commit dispatches its intents again to obtain current guards. Add and update record presence, delete records absence, and move records its destination plus source absence only after successful removal; a partial move is `failed` with a destination-only change. The move source baseline comes from `moveFile` under its lock.
 
+On the Kern++ desktop, a rejected hunk can suggest a small `read` window. Preflight looks for unique, exact lines from the submitted hunk in the file it already inspected. It reports only coordinates, skips conflicting matches and simulated states, and never uses the hint to apply a change. Inspect the current file before resubmitting the patch.
+
 After a mutation rejects with `FS_IO_ERROR`, the executor compares each affected target's version with a fresh `stat`. Unchanged targets mean a known failure; a changed target or failed comparison means `unknown`, which records no observation or change. `FS_ABORTED` is always `unknown`: a cancelled remote request rejects while the provider may still be writing. Execution stops at the first failed or unknown commit, or before an operation whose signal is aborted.
 
 </details>
