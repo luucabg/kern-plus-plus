@@ -200,7 +200,7 @@ describe('deriveTurnTokenUsage', () => {
     expect(deriveTurnTokenUsage(completeAttempt(message(3, invalidUsage)))).toBeUndefined()
   })
 
-  it('omits optional aggregates and routes unless every attempt reports them', () => {
+  it('withholds incomplete routes and keeps partial counts out of exact aggregates', () => {
     const events = [
       event(1, 'turn/start', { turn: 1 }),
       event(2, 'step/start', { turn: 1, step: 1 }),
@@ -219,7 +219,71 @@ describe('deriveTurnTokenUsage', () => {
       event(7, 'step/end', { turn: 1, step: 2 }),
       event(8, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
     ]
-    expect(deriveTurnTokenUsage(events)).toEqual({ uncachedInputTokens: 200, outputTokens: 40, totalTokens: 345 })
+    expect(deriveTurnTokenUsage(events)).toEqual({
+      uncachedInputTokens: 200, outputTokens: 40, totalTokens: 345,
+      partial: { cacheReadTokens: 50, cacheWriteTokens: 5, reasoningTokens: 2 },
+    })
+  })
+
+  it('keeps positive reported minimums separate from exact totals when a gateway omits splits', () => {
+    const events = [
+      event(1, 'turn/start', { turn: 1 }),
+      event(2, 'step/start', { turn: 1, step: 1 }),
+      message(3, usage({ totalTokens: 120, cacheReadTokens: undefined })),
+      event(4, 'step/end', { turn: 1, step: 1 }),
+      event(5, 'step/start', { turn: 1, step: 2 }),
+      message(6, usage({ reasoningTokens: 13 }), 'deepseek', 'deepseek-chat', 2),
+      event(7, 'step/end', { turn: 1, step: 2 }),
+      event(8, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ]
+    expect(deriveTurnTokenUsage(events)).toEqual({
+      uncachedInputTokens: 200, outputTokens: 40, totalTokens: 290,
+      partial: { reasoningTokens: 13, cacheReadTokens: 50 },
+      routes: [{ provider: 'deepseek', model: 'deepseek-chat' }],
+    })
+  })
+
+  it('times first deltas and generation per step without counting tools or reading private text', () => {
+    const timed = (end: number, step: number, first: number) => event(end, 'assistant/message', {
+      turn: 1, step, usage: usage(),
+      message: { role: 'assistant', content: [], source: { kind: 'model', provider: 'test', model: 'test' } },
+      stream: [{ type: 'reasoning-chunks', index: 0, time0: first - 2, dt: [2], texts: ['', 'x'] }],
+    })
+    const eventsFor = (first: number) => [
+      event(1, 'turn/start', { turn: 1 }),
+      event(100, 'step/start', { turn: 1, step: 1 }),
+      timed(800, 1, 200),
+      event(900, 'step/end', { turn: 1, step: 1 }),
+      event(8_000, 'step/start', { turn: 1, step: 2 }),
+      timed(8_900, 2, first),
+      event(9_000, 'step/end', { turn: 1, step: 2 }),
+      event(9_100, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ]
+    expect(deriveTurnTokenUsage(eventsFor(8_300))?.timing).toEqual({ waitMs: 400, streamMs: 1_200 })
+    for (const invalid of [7_999, 8_900, 9_090]) {
+      const result = deriveTurnTokenUsage(eventsFor(invalid))
+      expect(result?.timing).toBeUndefined()
+      expect(result?.totalTokens).toBe(340)
+    }
+  })
+
+  it('omits timing after an interrupted stream or an untimed retry without discarding usage', () => {
+    const reply = (interrupted: boolean) => event(20, 'assistant/message', {
+      turn: 1, step: 1, interrupted, usage: usage(),
+      message: { role: 'assistant', content: [], source: { kind: 'model', provider: 'test', model: 'test' } },
+      stream: [{ type: 'text-chunks', index: 0, time0: 12, dt: [], texts: ['ok'] }],
+    })
+    expect(deriveTurnTokenUsage(completeAttempt(reply(true)))?.timing).toBeUndefined()
+    const result = deriveTurnTokenUsage(completeAttempt(
+      attempt(3, [{ type: 'usage', usage: usage({ reasoningTokens: 3 }) }]),
+      event(5, 'llm/retry', { turn: 1, step: 1 }),
+      event(6, 'llm/retry-started', { turn: 1, step: 1, retry: 1 }),
+      reply(false),
+    ))
+    expect(result).toEqual({
+      uncachedInputTokens: 200, outputTokens: 40, totalTokens: 340, cacheReadTokens: 100,
+      partial: { reasoningTokens: 3 },
+    })
   })
 
   it('sums multiple steps and preserves distinct attributed routes', () => {

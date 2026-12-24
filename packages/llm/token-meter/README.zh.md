@@ -52,7 +52,7 @@ token-meter 通过必需的 `ctx.sessionProjections` 服务注册三个客户端
 
 `contextBreakdown` 把 所有非空且存活的 `system/message` 归入 `systemTokens`；休眠的空节点不贡献 token，没有非空系统消息时为零。`messageTokens` 包含其余所有可见节点。在追加、已计量的压缩与裁剪、系统提示词改写或清空之后，两者之和等于 `measure().nodes[].heuristicTokens`；对非系统范围的未计量替换以零增量折叠，与 `contextPressure` 相同。`toolsTokens` 跟随最新 `request/header`。三个数字都使用固定启发式规则，而非路由图片定价或文件句柄投影；它们是近似构成，不是计费数据或 `projectedTokens`。
 
-`deriveTurnTokenUsage(events)` 为浏览器消费方把一个完整轮次折叠为精确的逐次尝试与整轮用量。生命周期证据缺失、计数不安全或精确总量矛盾时不返回结果；只有每次参与的尝试都报告可选缓存、推理或路由值时，相应汇总才会出现。已结束的尝试在没有重试记录的情况下被该步骤重新发送时，单独计为一次尝试。
+`deriveTurnTokenUsage(events)` 计算已完成轮次的精确总用量。生命周期记录缺失、计数不安全或总数矛盾时不返回结果。可选缓存、推理与路由汇总仅在每次参与的尝试均有报告时提供。`partial` 单独保存报告不全的缓存或推理计数的正数下限。步骤在没有重试记录的情况下重新发送已完成的请求时，单独计为一次尝试。只有所有尝试都有有效的计时和输出时，`timing` 才分别汇总步骤开始至首个 token 以及首个 token 至消息完成的时长，不含工具执行时间。
 
 ### 组合
 

@@ -90,7 +90,7 @@ A forked Session, such as a fork subagent or a branched conversation, shows a di
 <a id="turn-token-usage"></a>
 ## Turn token usage
 
-A completed Turn shows an expandable usage row only when the loaded window includes `turn/start` and every started model attempt reports safe, exact usage. The row omits unavailable optional buckets. Incomplete or contradictory accounting hides the complete disclosure instead of presenting a partial total.
+A completed turn shows **Usage** when the loaded history includes `turn/start` and every started attempt supplies safe, consistent totals. A `≥` marks a known minimum when some attempts omit a breakdown. Cache hit percentage requires an exact read count. A missing cache bucket can only be zero if the known buckets already account for all input. When every step has usable timing, **Waiting for output** adds the waits for the first token of each step, including reasoning. **Generation** shows the time from those tokens through message completion and the combined output rate. Both measures exclude time spent running tools.
 
 Settings → General → Chat experience → Performance & usage appears after Show coding view, and stores `ui-chat.performanceUsage` as `detailed` (default) or `compact`. Compact shows only available output speed and cache-hit percentage beneath the composer, without interactive statistic dialogs or per-Turn usage. Detailed exposes session statistics and per-Turn token usage. Neither mode shows elapsed time in the completed-turn footer. The preference changes presentation only; accounting and Session events remain intact.
 

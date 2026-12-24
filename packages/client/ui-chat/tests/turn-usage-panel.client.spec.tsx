@@ -27,6 +27,7 @@ describe('TurnUsagePanel', () => {
 
     const trigger = view.getByRole('button')
     expect(trigger.textContent).toBe('Usage 15.8K tok')
+    expect(trigger.getAttribute('aria-label')).toBe('Usage 15.8K tok')
     expect(trigger.querySelector('svg')).not.toBeNull()
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
@@ -48,6 +49,36 @@ describe('TurnUsagePanel', () => {
     expect(details.textContent).toContain('Cache write0 tok')
     expect(details.textContent).toContain('Output5,800 tok (42 tok reasoning)')
     expect(details.textContent).not.toContain('Total')
+  })
+
+  it('distinguishes partial counter readings from exact counts and separates waiting from generation', () => {
+    const view = render(<TurnUsagePanel usage={{
+      uncachedInputTokens: 900, outputTokens: 600, totalTokens: 2_500,
+      partial: { cacheReadTokens: 900, cacheWriteTokens: 12, reasoningTokens: 301 },
+      timing: { waitMs: 2_500, streamMs: 30_000 },
+    }} t={t} />)
+    fireEvent.click(view.getByRole('button'))
+    const details = view.getByRole('dialog').textContent
+    expect(details).toContain('Output600 tok (≥ 301 tok reasoning)')
+    expect(details).toContain('Cached input≥ 900 tok')
+    expect(details).toContain('Cache write≥ 12 tok')
+    expect(details).not.toContain('Cache hit')
+    expect(details).toContain('Waiting for output2.5s')
+    expect(details).toContain('Generation30s')
+    expect(details).toContain('20 tok/s')
+  })
+
+  it('shows a cache hit only when the observed buckets account for the entire prompt', () => {
+    const view = render(<TurnUsagePanel usage={{
+      uncachedInputTokens: 500, outputTokens: 40, totalTokens: 1_040,
+      partial: { cacheReadTokens: 500 },
+    }} t={t} />)
+    fireEvent.click(view.getByRole('button'))
+    const details = view.getByRole('dialog').textContent
+    expect(details).toContain('Cache hit50%')
+    expect(details).toContain('Cached input500 tok')
+    expect(details).not.toContain('≥')
+    expect(details).not.toContain('Generation')
   })
 
   it('omits unavailable optional facts instead of inventing values', () => {

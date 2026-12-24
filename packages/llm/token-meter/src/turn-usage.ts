@@ -1,4 +1,4 @@
-import { lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm/assistant-stream'
+import { assistantStreamFirstTokenTime, lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm/assistant-stream'
 import type { AssistantMessage, TokenUsage } from '@deepseek-ai/dsh-llm/types'
 import type {} from '@deepseek-ai/dsh-llm-retry/types'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
@@ -22,6 +22,14 @@ export interface TurnTokenUsage {
   readonly cacheWriteTokens?: number
   /** Output subset, present only when every attempt reported it. */
   readonly reasoningTokens?: number
+  /** Positive lower bounds when only some attempts supplied a breakdown. */
+  readonly partial?: {
+    readonly reasoningTokens?: number
+    readonly cacheReadTokens?: number
+    readonly cacheWriteTokens?: number
+  }
+  /** Cumulative first-token wait and streaming through settlement across fully timed steps. */
+  readonly timing?: { readonly waitMs: number; readonly streamMs: number }
   /** Present only when every billed attempt has provider/model attribution. */
   readonly routes?: readonly TurnTokenUsageRoute[]
 }
@@ -130,14 +138,23 @@ function aggregateAttempts(attempts: readonly NormalizedAttempt[]): TurnTokenUsa
   const totalTokens = safeSum(attempts.map(attempt => attempt.totalTokens))
   if (inputTokens === undefined || outputTokens === undefined || totalTokens === undefined) return undefined
 
-  const cacheRead = attempts.map(attempt => attempt.cacheReadTokens)
-  const cacheWrite = attempts.map(attempt => attempt.cacheWriteTokens)
-  const reasoning = attempts.map(attempt => attempt.reasoningTokens)
-  const cacheReadTokens = cacheRead.every(isCount) ? safeSum(cacheRead) : undefined
-  const cacheWriteTokens = cacheWrite.every(isCount) ? safeSum(cacheWrite) : undefined
-  const reasoningTokens = reasoning.every(isCount) ? safeSum(reasoning) : undefined
-  // A present cache bucket is bounded by exact prompt, and reasoning is bounded
-  // by output. Safe required aggregates therefore imply safe optional sums.
+  // Each validated bucket is bounded by the safe total. Missing values may
+  // be zeros or unreported usage. Keep positive lower bounds separate.
+  const keys = ['cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens'] as const
+  type Breakdown = Partial<Record<typeof keys[number], number>>
+  const exact: Breakdown = {}
+  const partial: Breakdown = {}
+  for (const key of keys) {
+    let count = 0
+    let complete = true
+    for (const attempt of attempts) {
+      const value = attempt[key]
+      if (value === undefined) complete = false
+      else count += value
+    }
+    if (complete) exact[key] = count
+    else if (count > 0) partial[key] = count
+  }
 
   let routes: readonly TurnTokenUsageRoute[] | undefined
   const attributed = attempts.map(attempt => attempt.route)
@@ -151,9 +168,8 @@ function aggregateAttempts(attempts: readonly NormalizedAttempt[]): TurnTokenUsa
     uncachedInputTokens: inputTokens,
     outputTokens,
     totalTokens,
-    ...cacheReadTokens === undefined ? {} : { cacheReadTokens },
-    ...cacheWriteTokens === undefined ? {} : { cacheWriteTokens },
-    ...reasoningTokens === undefined ? {} : { reasoningTokens },
+    ...exact,
+    ...Object.keys(partial).length ? { partial } : {},
     ...routes === undefined ? {} : { routes },
   }
 }
@@ -178,6 +194,10 @@ function sameAttempt(
 export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnTokenUsage | undefined {
   let state: AttemptState = { kind: 'idle' }
   const attempts: NormalizedAttempt[] = []
+  let stepStart = 0
+  let timed = 0
+  let waitMs = 0
+  let streamMs = 0
   let turn: number | undefined
   let sawEnd = false
   let invalid = false
@@ -212,7 +232,10 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
     }
     if (event.type === 'step/start') {
       if (event.data.turn !== turn || state.kind !== 'idle') invalid = true
-      else state = { kind: 'open', turn, step: event.data.step }
+      else {
+        stepStart = event.time
+        state = { kind: 'open', turn, step: event.data.step }
+      }
       continue
     }
     if (event.type === 'llm/retry-started') {
@@ -250,7 +273,16 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
       const sample = event.data.usage ?? streamUsage(event.data.stream)
       if (sample !== undefined) state = { ...state, sample }
       if (!closeOpen(messageRoute(event.data.message))) invalid = true
-      else state = { kind: 'settled', turn, step: event.data.step, by: 'message' }
+      else {
+        const first = Array.isArray(event.data.stream) ? assistantStreamFirstTokenTime(event.data.stream) : undefined
+        if (first !== undefined && !event.data.interrupted && sample && sample.outputTokens > 0
+          && isCount(stepStart) && isCount(first) && isCount(event.time) && stepStart <= first && first < event.time) {
+          timed++
+          waitMs += first - stepStart
+          streamMs += event.time - first
+        }
+        state = { kind: 'settled', turn, step: event.data.step, by: 'message' }
+      }
       continue
     }
     if (event.type === 'llm/retry') {
@@ -274,5 +306,11 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
     }
   }
 
-  return invalid || !sawEnd || state.kind !== 'idle' ? undefined : aggregateAttempts(attempts)
+  if (invalid || !sawEnd || state.kind !== 'idle') return undefined
+  const usage = aggregateAttempts(attempts)
+  // Retries without a fully timed message must not inflate speed by
+  // contributing tokens without their time. Tool activity lies between steps.
+  return usage && timed === attempts.length && isCount(waitMs) && isCount(streamMs)
+    ? { ...usage, timing: { waitMs, streamMs } }
+    : usage
 }
