@@ -164,6 +164,21 @@ describe('deriveTurnTokenUsage', () => {
     expect(result).toMatchObject({ totalTokens: 170 })
   })
 
+  it('does not present an all-zero placeholder for generated content as metered usage', () => {
+    const empty = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+    expect(deriveTurnTokenUsage(completeAttempt(message(3, empty)))).toBeUndefined()
+    expect(deriveTurnTokenUsage([
+      event(1, 'turn/start', { turn: 1 }),
+      event(2, 'step/start', { turn: 1, step: 1 }),
+      message(3, usage()),
+      event(4, 'step/end', { turn: 1, step: 1 }),
+      event(5, 'step/start', { turn: 1, step: 2 }),
+      message(6, undefined, 'gateway', 'model', 2, empty),
+      event(7, 'step/end', { turn: 1, step: 2 }),
+      event(8, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ])).toBeUndefined()
+  })
+
   it('fails closed for missing lifecycle or missing attempt usage', () => {
     expect(deriveTurnTokenUsage([
       event(1, 'turn/start', { turn: 1 }),

@@ -32,7 +32,7 @@ export interface SessionStatsProjection {
   ttftMs: number
   /** Steps carrying a recorded first token. */
   ttftSteps: number
-  /** Summed decode wall time (first token → `assistant/message`) over steps that also report output tokens. */
+  /** Summed time from the final attempt's first token to its message, for measured output only. */
   decodeMs: number
   /** Summed provider output tokens over the same decode-timed steps. */
   decodeTokens: number

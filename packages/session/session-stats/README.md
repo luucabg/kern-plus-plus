@@ -82,7 +82,7 @@ The fold state holds the eight totals plus in-flight boundaries: `lastTurn` (tur
 
 - The registry compares state and view references. Updates to an open step or a pending tool call can publish the same totals again. Clients read each value as a complete set of totals.
 - First-token latency records the first non-empty delta chunk and survives an in-step `llm/retry`.
-- Decode time and tokens accrue only over steps with a first token and a valid provider usage report.
+- Decode speed uses only the final attempt’s own first token, a positive elapsed interval and a positive, safe integer output count. This excludes retry delays and placeholder zeros. Version 2 rebuilds only this projection from the existing log when a version 1 checkpoint is encountered.
 - Tool time includes each `tool/result` with a recorded `tool/call` for the same call ID. The unit drops pending calls at `turn/end`.
 
 </details>

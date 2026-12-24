@@ -4,15 +4,15 @@
  * with empty content can still report usage.
  *
  * Model time spans step/start to assistant/message, including interrupted
- * replies. The first non-empty delta survives an in-step retry. Decode time
- * runs from that delta to the message on steps reporting output tokens.
+ * replies. First-token latency survives an in-step retry. Decode time pairs
+ * the final message's first delta only with its own reported output tokens.
  * Tool time pairs tool/call and tool/result by callId.
  *
  * @module @deepseek-ai/dsh-session-stats/projection
  */
 
 import { z } from 'zod'
-import { assistantStreamFirstTokenTime } from '@deepseek-ai/dsh-llm'
+import { assistantStreamFirstTokenTime, lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 
 
@@ -87,13 +87,14 @@ const sessionStatsStateSchema = sessionStatsSchema.extend({
 function usageOutputTokens(usage: unknown): number | null {
   if (typeof usage !== 'object' || usage === null) return null
   const value = (usage as { outputTokens?: unknown }).outputTokens
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
 /** The `sessionStats` unit registered on `ctx.sessionProjections` (exported for the unit spec). */
 export const sessionStatsProjectionDefinition = {
   key: 'sessionStats',
-  stateVersion: 1,
+  // Rebuild this derived metric from the log when loading pre-fix checkpoints.
+  stateVersion: 2,
   stateSchema: sessionStatsStateSchema,
   init: () => ({
     turns: 0,
@@ -126,7 +127,8 @@ export const sessionStatsProjectionDefinition = {
       case 'assistant/message': {
         const open = state.openStep
         if (open === null || open.turn !== event.data.turn || open.step !== event.data.step) return state
-        const firstToken = open.firstTokenTime ?? assistantStreamFirstTokenTime(event.data.stream) ?? null
+        const messageStart = assistantStreamFirstTokenTime(event.data.stream)
+        const firstToken = open.firstTokenTime ?? messageStart ?? null
         // One assembled message per step: closing the boundary means a
         // defensive duplicate cannot accrue twice.
         const next: SessionStatsState = {
@@ -137,11 +139,15 @@ export const sessionStatsProjectionDefinition = {
         if (firstToken !== null) {
           next.ttftMs += Math.max(0, firstToken - open.startTime)
           next.ttftSteps += 1
-          const outputTokens = usageOutputTokens(event.data.usage)
-          if (outputTokens !== null) {
-            next.decodeMs += Math.max(0, event.time - firstToken)
-            next.decodeTokens += outputTokens
-          }
+        }
+        // Only the final attempt owns this message's output count. Including
+        // earlier partial replies or retry backoff would dilute its speed.
+        const usage = event.data.usage ?? lastAssistantStreamChunk(event.data.stream, 'usage')?.usage
+        const outputTokens = usageOutputTokens(usage)
+        if (outputTokens !== null && messageStart !== undefined
+          && open.startTime <= messageStart && messageStart < event.time) {
+          next.decodeMs += event.time - messageStart
+          next.decodeTokens += outputTokens
         }
         return next
       }

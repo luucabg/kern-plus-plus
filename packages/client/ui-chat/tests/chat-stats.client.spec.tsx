@@ -360,6 +360,16 @@ describe('composer stats pills', () => {
     expect(view.container.textContent).toBe('')
   })
 
+  it('keeps elapsed time but omits an unmetered speed from older session projections', () => {
+    const data = props({ sessionStats: sessionStats({ turns: 2, steps: 3, llmMs: 1200, decodeMs: 750, decodeTokens: 0 }) })
+    const view = render(<StatsPills {...data} />)
+    expect(view.container.textContent).toBe('2 turns 3 steps')
+    fireEvent.click(view.getByRole('button'))
+    expect(view.getByRole('dialog').textContent).not.toContain('tok/s')
+    view.rerender(<StatsPills {...data} usePerformanceUsage={select => select('compact')} />)
+    expect(view.container.textContent).toBe('')
+  })
+
   it('hides the usage pill when steps closed without any billed activity', () => {
     // A session whose only turn failed before billing (e.g. an auth error):
     // the counts pill renders alone, not an uninformative zero-token pill.

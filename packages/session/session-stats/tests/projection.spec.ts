@@ -202,6 +202,37 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
     })
   }
 
+  it.each([
+    ['no reported output', 0, 1_100],
+    ['fractional tokens', 1.5, 1_100],
+    ['unsafe tokens', Number.MAX_SAFE_INTEGER + 1, 1_100],
+    ['clock before request', 10, 990],
+    ['no measurable stream duration', 10, 1_500],
+    ['clock after completion', 10, 1_600],
+  ] as const)('leaves both speed counters unchanged for %s', (_label, outputTokens, time) => {
+    const totals = fold([
+      at(1_000, 'step/start', { turn: 1, step: 1 }),
+      messageAt(1_500, [{ time, chunk: { type: 'text-delta', index: 0, text: 'a' } }], { inputTokens: 2, outputTokens }),
+      at(1_600, 'step/end', { turn: 1, step: 1 }),
+    ])
+    expect(totals).toMatchObject({ decodeMs: 0, decodeTokens: 0, llmMs: 500 })
+  })
+
+  it('uses the final stream count when message-level usage is absent, without overriding an explicit count', () => {
+    const chunks = [
+      { time: 1_100, chunk: { type: 'text-delta', index: 0, text: 'a' } },
+      { time: 1_200, chunk: { type: 'usage', usage: { inputTokens: 10, outputTokens: 3 } } },
+      { time: 1_400, chunk: { type: 'usage', usage: { inputTokens: 10, outputTokens: 7 } } },
+    ] as const
+    const measure = (usage?: TokenUsage) => fold([
+      at(1_000, 'step/start', { turn: 1, step: 1 }),
+      messageAt(1_500, chunks, usage),
+      at(1_600, 'step/end', { turn: 1, step: 1 }),
+    ])
+    expect(measure()).toMatchObject({ decodeMs: 400, decodeTokens: 7 })
+    expect(measure({ inputTokens: 10, outputTokens: 9 })).toMatchObject({ decodeMs: 400, decodeTokens: 9 })
+  })
+
   it('accrues model, first-token, and decode time from one fully recorded step', () => {
     expect(fold([
       at(1_000, 'step/start', { turn: 1, step: 1 }),
@@ -234,9 +265,9 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
     ])).toEqual(totals({ turns: 1, steps: 1, llmMs: 4_000, ttftMs: 200, ttftSteps: 1 }))
   })
 
-  it('resumes a version 1 checkpoint between attempts with the same totals as full replay', () => {
+  it('resumes a checkpoint between attempts with the same totals as full replay', () => {
     const unit = sessionStatsProjectionDefinition
-    expect(unit.stateVersion).toBe(1)
+    expect(unit.stateVersion).toBe(2)
     const checkpoint = unit.stateSchema.parse({
       ...totals(),
       lastTurn: null,
@@ -256,7 +287,7 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
     const resumed = unit.wire.view(suffix.reduce(unit.apply, checkpoint))
     expect(resumed).toEqual(fold([...prefix, ...suffix]))
     expect(resumed).toEqual(totals({
-      turns: 1, steps: 1, llmMs: 2_200, ttftMs: 200, ttftSteps: 1, decodeMs: 2_000, decodeTokens: 40,
+      turns: 1, steps: 1, llmMs: 2_200, ttftMs: 200, ttftSteps: 1, decodeMs: 1_200, decodeTokens: 40,
     }))
   })
 

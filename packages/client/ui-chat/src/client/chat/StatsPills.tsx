@@ -173,7 +173,7 @@ export const ActivityPill = memo(function ActivityPill({ useProjection, usePerfo
   const mode = usePerformanceUsage(value => value)
   const stats = useProjection('sessionStats')
   if (stats === undefined || stats.steps === 0) return null
-  const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
+  const speed = stats.decodeMs > 0 && stats.decodeTokens > 0 ? decodeSpeed(stats, t) : null
   const icon = <IconGaugeOutlineRegular />
   if (mode === 'compact') {
     if (speed === null) return null

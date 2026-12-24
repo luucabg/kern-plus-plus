@@ -202,10 +202,12 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
   let sawEnd = false
   let invalid = false
 
-  const closeOpen = (route?: TurnTokenUsageRoute): boolean => {
+  const closeOpen = (route?: TurnTokenUsageRoute, generated = false): boolean => {
     if (state.kind !== 'open' || state.sample === undefined) return false
     const normalized = normalizeUsage(state.sample, route)
-    if (normalized === undefined) return false
+    // Some streaming adapters return an all-zero placeholder when the
+    // provider omits usage. A generated reply cannot establish a zero bill.
+    if (normalized === undefined || (generated && normalized.totalTokens === 0)) return false
     attempts.push(normalized)
     return true
   }
@@ -272,7 +274,7 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
       }
       const sample = event.data.usage ?? streamUsage(event.data.stream)
       if (sample !== undefined) state = { ...state, sample }
-      if (!closeOpen(messageRoute(event.data.message))) invalid = true
+      if (!closeOpen(messageRoute(event.data.message), event.data.message.content.length > 0)) invalid = true
       else {
         const first = Array.isArray(event.data.stream) ? assistantStreamFirstTokenTime(event.data.stream) : undefined
         if (first !== undefined && !event.data.interrupted && sample && sample.outputTokens > 0
