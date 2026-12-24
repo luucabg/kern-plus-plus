@@ -3,7 +3,7 @@ import type {
   ConversationLocation, ConversationViewNode, ModelRetryNode, RunningToolCall,
   ToolCallBlock,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { TurnTokenUsage } from '@deepseek-ai/dsh-token-meter/client'
+import type { TurnUsageReport } from '@deepseek-ai/dsh-token-meter/client'
 import type { ChatGroupTree } from './group-tree.ts'
 
 /** Final Chat render unit produced by a Chat business Definition. */
@@ -73,7 +73,7 @@ export interface RetryChatData {
   readonly failed: boolean
 }
 
-export type { TurnTokenUsage, TurnTokenUsageRoute } from '@deepseek-ai/dsh-token-meter/client'
+export type { TurnTokenUsage, TurnTokenUsageRoute, TurnUsageReport } from '@deepseek-ai/dsh-token-meter/client'
 
 /** Turn-local footer row that owns actions and optional feature contributions. */
 export interface TurnTailChatData {
@@ -84,8 +84,8 @@ export interface TurnTailChatData {
   readonly closing: FinalAssistantChatData | null
   /** Whether non-rendered later evidence makes the closing seq non-tail. */
   readonly branchUnavailable: boolean
-  /** Exact per-Turn accounting; absent when the loaded evidence is incomplete. */
-  readonly tokenUsage?: TurnTokenUsage
+  /** Exact usage or a measured minimum when a known attempt lacks usage. */
+  readonly tokenUsage?: TurnUsageReport
 }
 
 /** Turn-level process disclosure projected before the finalized answer. */

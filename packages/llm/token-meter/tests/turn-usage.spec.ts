@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { deriveTurnTokenUsage } from '../src/turn-usage.ts'
+import { deriveTurnTokenUsage, deriveTurnUsageReport } from '../src/turn-usage.ts'
 
 function event(seq: number, type: string, data: unknown): SessionEvent {
   return { seq, time: seq, type, data } as unknown as SessionEvent
@@ -66,6 +66,60 @@ function completeAttempt(...middle: readonly SessionEvent[]): SessionEvent[] {
 }
 
 describe('deriveTurnTokenUsage', () => {
+  it('keeps a measured lower bound through an interrupted stream and two failed retries', () => {
+    const events = completeAttempt(
+      attempt(3, [{ type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP', message: 'interrupted' } } }]),
+      event(4, 'llm/retry', { turn: 1, step: 1 }),
+      event(5, 'llm/retry-started', { turn: 1, step: 1, retry: 1 }),
+      event(6, 'llm/retry', { turn: 1, step: 1 }),
+      event(7, 'llm/retry-started', { turn: 1, step: 1, retry: 2 }),
+      event(8, 'llm/retry', { turn: 1, step: 1 }),
+      event(9, 'llm/retry-started', { turn: 1, step: 1, retry: 3 }),
+      message(10, usage({ reasoningTokens: 9 })),
+    )
+    expect(deriveTurnTokenUsage(events)).toBeUndefined()
+    expect(deriveTurnUsageReport(events)).toEqual({
+      measured: 1, attempts: 4,
+      minimum: { totalTokens: 170, uncachedInputTokens: 100, cacheReadTokens: 50, outputTokens: 20, reasoningTokens: 9 },
+    })
+    expect(deriveTurnUsageReport(events.slice(0, -1))).toBeUndefined()
+    expect(deriveTurnUsageReport(events.filter(e => e.seq !== 7))).toBeUndefined()
+  })
+
+  it('does not count zero placeholders on failed streams or HTTP errors as usage reports', () => {
+    const zero: StreamChunk = { type: 'usage', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } }
+    const error: StreamChunk = { type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP', message: 'failed' } } }
+    const events = completeAttempt(
+      attempt(3, [{ type: 'block-start', index: 0, blockType: 'text' }, zero, error]),
+      event(4, 'llm/retry', { turn: 1, step: 1 }),
+      event(5, 'llm/retry-started', { turn: 1, step: 1, retry: 1 }),
+      attempt(6, [zero, error]),
+      event(7, 'llm/retry', { turn: 1, step: 1 }),
+      event(8, 'llm/retry-started', { turn: 1, step: 1, retry: 2 }),
+      message(9, usage()),
+    )
+    expect(deriveTurnTokenUsage(events)).toBeUndefined()
+    expect(deriveTurnUsageReport(events)).toEqual({
+      measured: 1, attempts: 3, minimum: { totalTokens: 170, uncachedInputTokens: 100, cacheReadTokens: 50, outputTokens: 20 },
+    })
+  })
+
+  it('does not present malformed data or no measurements as a minimum', () => {
+    expect(deriveTurnUsageReport(completeAttempt(message(3)))).toBeUndefined()
+    expect(deriveTurnUsageReport(completeAttempt(
+      attempt(3, [{ type: 'usage', usage: usage() }]),
+      message(5, usage({ totalTokens: 100 })),
+    ))).toBeUndefined()
+    const generated = completeAttempt(
+      attempt(3, [{ type: 'usage', usage: usage() }]),
+      message(5, { inputTokens: 0, outputTokens: 0, totalTokens: 0 }),
+    )
+    expect(deriveTurnUsageReport(generated)).toMatchObject({ attempts: 2, measured: 1, minimum: { totalTokens: 170 } })
+    expect(deriveTurnTokenUsage(generated)).toBeUndefined()
+    const exact = completeAttempt(message(3, usage()))
+    expect(deriveTurnUsageReport(exact)).toEqual(deriveTurnTokenUsage(exact))
+  })
+
   it('preserves authoritative totals and explicit optional buckets', () => {
     expect(deriveTurnTokenUsage(completeAttempt(message(3, usage({
       cacheWriteTokens: 0,

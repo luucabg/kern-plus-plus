@@ -13,6 +13,8 @@ import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-
  * included in `outputTokens` and are not accumulated again.
  */
 export interface TokenUsageProjection {
+  /** A known attempt was unmetered. The reported buckets are lower bounds. */
+  incomplete?: true
   uncachedInputTokens: number
   outputTokens: number
   cacheReadTokens: number

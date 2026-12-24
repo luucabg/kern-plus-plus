@@ -192,6 +192,25 @@ function sameAttempt(
  * @returns exact aggregate usage, or undefined when it cannot be proven.
  */
 export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnTokenUsage | undefined {
+  const result = deriveTurnUsageReport(events)
+  return result && !('minimum' in result) ? result : undefined
+}
+
+/** A measured subset is deliberately distinct from an exact total. */
+export type TurnUsageReport = TurnTokenUsage | {
+  readonly minimum: TurnTokenUsage
+  readonly measured: number
+  readonly attempts: number
+}
+
+/**
+ * Fold a complete turn for display. Only a known attempt lacking a usage
+ * report can produce a lower bound. Broken event ordering or invalid counts
+ * still suppress the entire disclosure. No request is made to fill a gap.
+ * @param events - turn-local events in durable order.
+ * @returns exact usage, a tagged measured minimum or no report.
+ */
+export function deriveTurnUsageReport(events: readonly SessionEvent[]): TurnUsageReport | undefined {
   let state: AttemptState = { kind: 'idle' }
   const attempts: NormalizedAttempt[] = []
   let stepStart = 0
@@ -201,13 +220,22 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
   let turn: number | undefined
   let sawEnd = false
   let invalid = false
+  let missing = 0
 
-  const closeOpen = (route?: TurnTokenUsageRoute, generated = false): boolean => {
-    if (state.kind !== 'open' || state.sample === undefined) return false
+  const closeOpen = (route?: TurnTokenUsageRoute, zeroIsUnknown = false): boolean => {
+    if (state.kind !== 'open') return false
+    if (state.sample === undefined) {
+      missing++
+      return true
+    }
     const normalized = normalizeUsage(state.sample, route)
-    // Some streaming adapters return an all-zero placeholder when the
-    // provider omits usage. A generated reply cannot establish a zero bill.
-    if (normalized === undefined || (generated && normalized.totalTokens === 0)) return false
+    if (normalized === undefined) return false
+    // Streaming adapters can synthesize all-zero usage for a failed request
+    // (even before its first token) or for generated content without a report.
+    if (zeroIsUnknown && normalized.totalTokens === 0) {
+      missing++
+      return true
+    }
     attempts.push(normalized)
     return true
   }
@@ -261,7 +289,7 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
       }
       const sample: TokenUsage | undefined = streamUsage(event.data.stream) ?? state.sample
       state = { kind: 'open', turn, step: event.data.step, ...(sample === undefined ? {} : { sample }) }
-      if (!closeOpen()) invalid = true
+      if (!closeOpen(undefined, true)) invalid = true
       else state = { kind: 'finishClosed', turn, step: event.data.step }
       continue
     }
@@ -303,13 +331,20 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
         invalid = true
         continue
       }
-      if (state.kind === 'open' && !closeOpen()) invalid = true
+      // A bare step/end does not establish that the provider was contacted.
+      if (state.kind === 'open') invalid = true
       if (!invalid) state = { kind: 'idle' }
     }
   }
 
   if (invalid || !sawEnd || state.kind !== 'idle') return undefined
   const usage = aggregateAttempts(attempts)
+  if (missing > 0) {
+    if (!usage || usage.totalTokens === 0) return undefined
+    // A provider attribution for only some attempts could misidentify the route.
+    const { routes: _routes, ...minimum } = usage
+    return { minimum, measured: attempts.length, attempts: attempts.length + missing }
+  }
   // Retries without a fully timed message must not inflate speed by
   // contributing tokens without their time. Tool activity lies between steps.
   return usage && timed === attempts.length && isCount(waitMs) && isCount(streamMs)

@@ -5,5 +5,5 @@
  */
 
 export type * from './projection.ts'
-export { deriveTurnTokenUsage } from './turn-usage.ts'
-export type { TurnTokenUsage, TurnTokenUsageRoute } from './turn-usage.ts'
+export { deriveTurnTokenUsage, deriveTurnUsageReport } from './turn-usage.ts'
+export type { TurnTokenUsage, TurnTokenUsageRoute, TurnUsageReport } from './turn-usage.ts'

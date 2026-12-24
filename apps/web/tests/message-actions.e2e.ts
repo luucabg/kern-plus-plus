@@ -327,7 +327,9 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-message-actions-aria'))
     await page.getByRole('button', { name: /^Select model, current/ })
       .waitFor({ timeout: 10_000 })
-    await page.getByText(/Cache hit \d+%/u).first().waitFor({ timeout: 10_000 })
+    // Only the first step has a report (124 input + 7,680 cached + 103 output).
+    // The interrupted step and both later replies have no usage samples.
+    await page.getByRole('button', { name: '≥ 7,907 tok', exact: true }).waitFor({ timeout: 10_000 })
     await page.mouse.move(0, 0)
     // The golden includes the keyboard-focused action and its visible tooltip.
     const copy = page.getByRole('button', { name: 'Copy', exact: true }).first()
@@ -352,7 +354,9 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await expect.poll(() => stats.locator('button').count()).toBe(0)
     expect(await statsText()).not.toContain('turns')
-    expect(await statsText()).toContain('Cache hit')
+    expect(await statsText()).toContain('tok/s')
+    expect(await statsText()).not.toContain('Cache hit')
+    expect(await page.locator('[data-composer-stat="usage"]').count()).toBe(0)
     await stats.first().hover()
     expect(await page.getByRole('dialog').count()).toBe(0)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'compact.expected.md'), await captureStableAria(page, '[data-composer-dock]', scaffold.workspaceCwd), MODE)

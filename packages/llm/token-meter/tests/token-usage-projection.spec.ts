@@ -138,6 +138,68 @@ describe('tokenUsage session projection', () => {
     expect(projected(ctx, session)).toEqual(ZERO)
   })
 
+  it('keeps the previous pressure and marks the session minimum through zero retries and recovery', async () => {
+    const { ctx, session } = await harness()
+    session.append('turn/start', { turn: 1 })
+    startStep(session, 1, 1)
+    finalUsage(session, { inputTokens: 10, outputTokens: 3, cacheReadTokens: 11 }, 1, 1)
+    startStep(session, 1, 2)
+    session.append('assistant/attempt', {
+      turn: 1,
+      step: 2,
+      stream: [
+        { type: 'chunk', time: 1, chunk: { type: 'usage', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } } },
+        { type: 'chunk', time: 2, chunk: { type: 'finish', reason: { kind: 'error', failure: { code: 'HTTP', message: 'busy' } } } },
+      ],
+    })
+    expect(pressure(ctx, session).pressureTokens).toBe(21)
+    expect(projected(ctx, session)).toMatchObject({ incomplete: true, outputTokens: 3 })
+    finalUsage(session, { inputTokens: 2, outputTokens: 7 }, 1, 2)
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const expected = { ...ZERO, uncachedInputTokens: 12, outputTokens: 10, cacheReadTokens: 11, incomplete: true }
+    expect(projected(ctx, session)).toEqual(expected)
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
+    expect(restoreCheckpoint(await replayContext(), checkpoint, logOf(session)).snapshot.values.tokenUsage).toEqual(expected)
+
+    // A previous client may have saved the four buckets as if they were complete.
+    const old = {
+      ...checkpoint,
+      tokenUsage: { ver: 3, seq: checkpoint.tokenUsage!.seq, val: { totals: ZERO, last: null } },
+      contextPressure: { ver: 6, seq: checkpoint.contextPressure!.seq, val: { pressureTokens: 0, surfaceTokens: 0 } },
+    }
+    const restored = restoreCheckpoint(await replayContext(), old, logOf(session))
+    expect(restored.snapshot.values.tokenUsage).toEqual(expected)
+    expect(restored.snapshot.values.contextPressure?.pressureTokens).toBe(2)
+  })
+
+  it('accounts for a retry without a stream while preserving the next successful measurement', async () => {
+    const { ctx, session } = await harness()
+    const retryId = brandString<RetryId>('token-meter-no-response')
+    startStep(session, 1, 1)
+    session.append('llm/retry', {
+      retryId, turn: 1, step: 1, provider: 'mock', mode: 'normal', policyKey: 'test',
+      retry: 1, maxRetries: 1, delayMs: 0, failure: { code: 'HTTP', message: 'busy', status: 502 },
+    })
+    session.append('llm/retry-started', { retryId, turn: 1, step: 1, retry: 1 })
+    finalUsage(session, { inputTokens: 5, outputTokens: 2 }, 1, 1)
+    expect(projected(ctx, session)).toEqual({ ...ZERO, uncachedInputTokens: 5, outputTokens: 2, incomplete: true })
+  })
+
+  it('keeps a measured retry boundary distinct from a later request without a sample', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    usageChunk(session, { inputTokens: 8, outputTokens: 2 }, 1, 1)
+    session.append('assistant/attempt', {
+      turn: 1, step: 1, stream: [{ type: 'chunk', time: 1, chunk: { type: 'finish', reason: { kind: 'max-tokens' } } }],
+    })
+    expect(projected(ctx, session)).toEqual({ ...ZERO, uncachedInputTokens: 8, outputTokens: 2 })
+    finalUsage(session, { inputTokens: 12, outputTokens: 3 }, 1, 1)
+    expect(projected(ctx, session)).toEqual({ ...ZERO, uncachedInputTokens: 20, outputTokens: 5 })
+    startStep(session, 1, 2)
+    session.append('assistant/attempt', { turn: 1, step: 2, stream: [] })
+    expect(projected(ctx, session)).toEqual({ ...ZERO, uncachedInputTokens: 20, outputTokens: 5, incomplete: true })
+  })
+
   it('does not count a usage chunk and identical final usage twice', async () => {
     const { ctx, session } = await harness()
     const changes: unknown[] = []
@@ -510,7 +572,7 @@ describe('contextPressure session projection', () => {
     recordContext(session, 'small', 64_000)
     usageChunk(session, { inputTokens: 42, outputTokens: 2 }, 1, 1)
     const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
-    expect(checkpoint.contextPressure?.ver).toBe(6)
+    expect(checkpoint.contextPressure?.ver).toBe(7)
 
     await meterFiber.dispose()
     expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('contextPressure')

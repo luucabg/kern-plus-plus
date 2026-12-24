@@ -55,10 +55,11 @@ const projectionSchema = z.object({
  */
 const tokenUsageStateSchema = z.object({
   totals: projectionSchema,
+  incomplete: z.boolean(),
   last: z.object({
     turn: z.number().int().nonnegative(),
     step: z.number().int().nonnegative(),
-    buckets: projectionSchema,
+    buckets: projectionSchema.nullable(),
   }).nullable(),
 }).strict()
 
@@ -80,9 +81,15 @@ const pressureFrom = (usage: TokenUsage): number =>
 
 /** The usage one durable Assistant settlement reports for its attempt, if any. */
 function usageOf(event: SessionEvent): TokenUsage | undefined {
-  if (event.type === 'assistant/message' && event.data.usage !== undefined) return event.data.usage
   if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt') return undefined
-  return lastAssistantStreamChunk(event.data.stream, 'usage')?.usage
+  const sample = (event.type === 'assistant/message' ? event.data.usage : undefined)
+    ?? lastAssistantStreamChunk(event.data.stream, 'usage')?.usage
+  // Some gateways supply an all-zero placeholder on a dropped stream.
+  // It must not erase the last good pressure reading or a prior chunk.
+  if (sample && (event.type === 'assistant/attempt' || event.data.message.content.length > 0)
+    && sample.inputTokens === 0 && sample.outputTokens === 0 && (sample.totalTokens ?? 0) === 0
+    && (sample.cacheReadTokens ?? 0) === 0 && (sample.cacheWriteTokens ?? 0) === 0) return undefined
+  return sample
 }
 
 /** The context-pressure state schema and source of its inferred type. */
@@ -111,40 +118,41 @@ export type ContextPressureState = z.infer<typeof contextPressureStateSchema>
  */
 export const tokenUsageProjectionDefinition = {
   key: 'tokenUsage',
-  stateVersion: 3,
+  stateVersion: 4,
   stateSchema: tokenUsageStateSchema,
-  init: () => ({ totals: zeroBuckets(), last: null }),
+  init: () => ({ totals: zeroBuckets(), last: null, incomplete: false }),
   apply: (state, event) => {
-    if (event.type === 'llm/retry-started') {
-      return state.last?.turn === event.data.turn && state.last.step === event.data.step
-        ? { ...state, last: null }
-        : state
-    }
-    if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt') {
-      return state
-    }
-    const sample = usageOf(event)
-    if (sample === undefined) return state
+    if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt'
+      && event.type !== 'llm/retry' && event.type !== 'llm/retry-started') return state
+
     const { turn, step } = event.data
-    const usage: TokenUsage = sample
+    const slot = state.last?.turn === turn && state.last.step === step ? state.last : null
+    if (event.type === 'llm/retry-started') return slot ? { ...state, last: null } : state
+    if (event.type === 'llm/retry') {
+      // A retry can follow either a settled attempt or a request with no stream.
+      return slot || state.incomplete ? state : { ...state, incomplete: true }
+    }
 
-    const buckets = bucketsFrom(usage)
-    const previous = state.last !== null
-      && state.last.turn === turn
-      && state.last.step === step
-      ? state.last.buckets
-      : undefined
-    const last = event.type === 'assistant/attempt' && lastAssistantStreamChunk(event.data.stream, 'finish') !== undefined
-      ? null
-      : { turn, step, buckets }
-    if (previous !== undefined && bucketsEqual(previous, buckets)) return last === null ? { ...state, last } : state
-
+    const sample = usageOf(event)
+    const previous = slot?.buckets ?? undefined
+    const closed = event.type === 'assistant/attempt' && lastAssistantStreamChunk(event.data.stream, 'finish') !== undefined
+    // A finish-only record closes a prior sample without replacing it. Keep
+    // its identity for a following retry, but never subtract it on a resend.
+    const buckets = sample ? bucketsFrom(sample) : previous
+    if (!buckets) return state.incomplete ? state : { ...state, incomplete: true }
+    const changed = !previous || !bucketsEqual(previous, buckets)
+    if (!closed && !changed) return state
     return {
-      totals: addReplacing(state.totals, previous, buckets),
-      last,
+      totals: changed ? addReplacing(state.totals, previous, buckets) : state.totals,
+      last: { turn, step, buckets: closed ? null : buckets },
+      incomplete: state.incomplete,
     }
   },
-  wire: { viewSchema: projectionSchema, view: state => state.totals },
+  wire: {
+    viewSchema: projectionSchema.extend({ incomplete: z.literal(true).optional() })
+      .transform(({ incomplete, ...totals }) => incomplete ? { ...totals, incomplete } : totals),
+    view: state => state.incomplete ? { ...state.totals, incomplete: true } : state.totals,
+  },
 } satisfies ProjectionDefinition<'tokenUsage', TokenUsageState>
 
 /**
@@ -170,7 +178,7 @@ export const tokenUsageProjectionDefinition = {
  */
 export const contextPressureProjectionDefinition = {
   key: 'contextPressure',
-  stateVersion: 6,
+  stateVersion: 7,
   stateSchema: contextPressureStateSchema,
   init: () => ({ surfaceTokens: 0 }),
   apply: (state, event) => {

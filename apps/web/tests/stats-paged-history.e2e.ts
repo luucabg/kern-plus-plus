@@ -117,7 +117,15 @@ describe('web e2e: whole-session stats survive history paging', () => {
     expect(await dialog.locator('dd').allTextContents()).toEqual(['1.6s', '0.5s', '5 tok/s'])
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
-    expect(await page.getByRole('button', { name: '100 tok · Cache hit 0%', exact: true }).count()).toBe(1)
+    // The first reply supplied 95 input and 5 output. Later replies have no samples.
+    const usage = page.getByRole('button', { name: '≥ 100 tok', exact: true })
+    expect(await usage.count()).toBe(1)
+    await usage.click()
+    const detail = page.getByRole('dialog', { name: 'Token usage', exact: true })
+    await detail.waitFor()
+    expect(await detail.locator('dd').allTextContents()).toEqual(['≥ 95 tok', '≥ 0 tok', '≥ 5 tok'])
+    await page.keyboard.press('Escape')
+    await detail.waitFor({ state: 'hidden' })
   }
 
   it('shows whole-Session counts, speed, time and usage before and after loading the first reply', async () => {

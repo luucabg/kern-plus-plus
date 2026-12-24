@@ -87,6 +87,22 @@ describe('composer stats pills', () => {
     return { uncachedInputTokens, outputTokens: 1, cacheReadTokens, cacheWriteTokens: 0 }
   }
 
+  it('keeps an unrounded session minimum and withholds cache shares after missing usage', () => {
+    const partial = props({ tokenUsage: { ...USAGE, uncachedInputTokens: 15_790, incomplete: true } })
+    const view = render(<UsagePill {...partial} />)
+    const trigger = view.getByRole('button', { name: '≥ 15,885 tok' })
+    fireEvent.click(trigger)
+    const details = view.getByRole('dialog').textContent
+    expect(details).toContain('≥ 15,885 tok')
+    expect(details).toContain('≥ 15,790 tok')
+    expect(details).toContain('≥ 90 tok')
+    expect(details).toContain('≥ 5 tok')
+    expect(details).not.toContain('%')
+    view.rerender(<UsagePill {...partial} usePerformanceUsage={select => select('compact')} />)
+    expect(view.container.textContent).toBe('')
+    expect(view.queryByRole('dialog')).toBeNull()
+  })
+
   it('compact keeps only speed and cache hit, with no interactive statistics', () => {
     const view = render(<StatsPills {...props()} usePerformanceUsage={selector => selector('compact')} />)
     expect(view.container.textContent).toBe('20 tok/sCache hit 90%')

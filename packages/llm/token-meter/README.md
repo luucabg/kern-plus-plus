@@ -54,6 +54,10 @@ Image offload reprices existing node identities while preserving prior usage anc
 
 A completed turn exposes exact aggregate usage through `deriveTurnTokenUsage(events)`. Missing lifecycle evidence, unsafe counts or conflicting totals suppress the result. Optional cache, reasoning and route fields require every participating attempt to report them. `partial` holds positive lower bounds for incompletely reported cache or reasoning counts. A finished attempt that the step sends again without a retry record counts as its own attempt. `timing` sums step start to first token and first token to message settlement only when every attempt has usable timing and output. It excludes tool execution.
 
+For display only, `deriveTurnUsageReport(events)` returns the same exact result or a separate `minimum` with measured and total attempt counts. The minimum uses complete samples only and omits attribution and timing. A missing usage sample can qualify. Invalid counters or an incomplete event lifecycle cannot. The exact API still returns `undefined` for partial turns.
+
+The whole-session `tokenUsage` projection marks reported totals with `incomplete: true` after a known attempt without a measurement. A zero placeholder from a failed stream or generated content does not reset `contextPressure`. Projection cache rows at earlier versions rebuild from the durable log. Session events and the model request are unchanged.
+
 ### Composition
 
 ```yaml

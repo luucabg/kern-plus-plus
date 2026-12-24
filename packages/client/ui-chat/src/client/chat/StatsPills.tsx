@@ -38,6 +38,7 @@ export function formatDuration(ms: number, t: ChatViewSlotProps['t']): string {
  * 100, and no billed input returns null.
  */
 export function cacheHitPercent(usage: TokenUsageProjection): string | null {
+  if (usage.incomplete) return null
   const denominator = billedInputTokens(usage)
   return formatCacheHitPercent(usage.cacheReadTokens, denominator)
 }
@@ -230,14 +231,18 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
   }
   // Same aggregate as the Turn pill's totalTokens: every prompt-side billing bucket plus output.
   const total = billedInputTokens(usage) + usage.outputTokens
-  const totalText = t('message.turnUsage.count', { count: formatTokens(total, t) })
+  const count = (value: number): string => {
+    const tokens = exactCount(value, t)
+    return usage.incomplete ? t('message.turnUsage.minimum', { tokens }) : tokens
+  }
+  const totalText = usage.incomplete ? count(total) : t('message.turnUsage.count', { count: formatTokens(total, t) })
   return (
     <DialogPill
       stat="usage"
       icon={icon}
       {...reading(totalText, cacheHitText)}
       title={t('stats.dialog.usageTitle')}
-      titleValue={exactCount(total, t)}
+      titleValue={count(total)}
     >
       {/* jscpd:ignore-start -- the session-total bucket rows deliberately mirror
           TurnUsagePanel's per-turn dl: same skin, different data contract (the
@@ -252,17 +257,17 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
           </>
         )}
         <dt>{t('message.turnUsage.input')}</dt>
-        <dd>{exactCount(usage.uncachedInputTokens, t)}</dd>
+        <dd>{count(usage.uncachedInputTokens)}</dd>
         <dt>{t('message.turnUsage.cacheRead')}</dt>
-        <dd>{exactCount(usage.cacheReadTokens, t)}</dd>
+        <dd>{count(usage.cacheReadTokens)}</dd>
         {usage.cacheWriteTokens !== 0 && (
           <>
             <dt>{t('message.turnUsage.cacheWrite')}</dt>
-            <dd>{exactCount(usage.cacheWriteTokens, t)}</dd>
+            <dd>{count(usage.cacheWriteTokens)}</dd>
           </>
         )}
         <dt>{t('message.turnUsage.output')}</dt>
-        <dd>{exactCount(usage.outputTokens, t)}</dd>
+        <dd>{count(usage.outputTokens)}</dd>
       </dl>
       {/* jscpd:ignore-end */}
     </DialogPill>

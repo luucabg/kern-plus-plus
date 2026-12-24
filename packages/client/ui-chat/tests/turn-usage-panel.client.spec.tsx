@@ -13,6 +13,25 @@ const t = makeTranslate(en, commonEn)
 afterEach(cleanup)
 
 describe('TurnUsagePanel', () => {
+  it('shows a lower bound and coverage without rounding up or inferring rates for missing attempts', () => {
+    const view = render(<TurnUsagePanel usage={{
+      attempts: 21, measured: 18,
+      minimum: { uncachedInputTokens: 5_085, cacheReadTokens: 5_000, outputTokens: 5_800, totalTokens: 15_885, reasoningTokens: 42 },
+    }} t={t} />)
+    const trigger = view.getByRole('button')
+    expect(trigger.textContent).toBe('Usage ≥ 15,885 tok')
+    fireEvent.click(trigger)
+    const details = view.getByRole('dialog').textContent
+    expect(details).toContain('≥ 15,885 tok')
+    expect(details).toContain('Usage reported18 of 21 attempts')
+    expect(details).toContain('Uncached input≥ 5,085 tok')
+    expect(details).toContain('Cached input≥ 5,000 tok')
+    expect(details).toContain('Output≥ 5,800 tok (≥ 42 tok reasoning)')
+    expect(details).not.toContain('Cache hit')
+    expect(details).not.toContain('Generation')
+    expect(details).not.toContain('tok/s')
+  })
+
   it('shows an icon-and-total pill and opens the usage dialog on click', () => {
     const usage: TurnTokenUsage = {
       uncachedInputTokens: 5_060,

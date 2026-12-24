@@ -2,7 +2,7 @@
 
 import { createPortal } from 'react-dom'
 import { IconDatabaseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { TurnTokenUsage } from '../contract/chat-nodes.ts'
+import type { TurnUsageReport } from '../contract/chat-nodes.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { formatCacheHitPercent, formatExactTokens, formatTokens } from './token-format.ts'
 import { useStatDialog } from './stat-dialog.ts'
@@ -12,7 +12,7 @@ import css from './TurnUsagePanel.module.css'
 import dialogCss from './stat-dialog.module.css'
 
 export interface TurnUsagePanelProps {
-  usage: TurnTokenUsage
+  usage: TurnUsageReport
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
@@ -33,7 +33,12 @@ function formatExactCount(value: number, t: ChatViewSlotProps['t']): string {
 export function TurnUsagePanel({ usage, t }: TurnUsagePanelProps) {
   const { open, setOpen, rootRef, panelRef, anchorName } = useStatDialog()
 
-  const label = t('message.turnUsage.consumed', { total: formatCompactCount(usage.totalTokens, t) })
+  // A rounded-up compact value could overstate the measured minimum.
+  const incomplete = 'minimum' in usage
+  const total = incomplete
+    ? t('message.turnUsage.minimum', { tokens: formatExactCount(usage.minimum.totalTokens, t) })
+    : formatCompactCount(usage.totalTokens, t)
+  const label = t('message.turnUsage.consumed', { total })
 
   return (
     <span ref={rootRef} style={{ anchorName }} className={css.root}>
@@ -61,7 +66,7 @@ export function TurnUsagePanel({ usage, t }: TurnUsagePanelProps) {
               <IconDatabaseOutlineRegular />
               {t('message.turnUsage.title')}
             </span>
-            <span className={dialogCss.titleValue}>{formatExactCount(usage.totalTokens, t)}</span>
+            <span className={dialogCss.titleValue}>{incomplete ? total : formatExactCount(usage.totalTokens, t)}</span>
           </div>
           <div className={dialogCss.titleRule} aria-hidden />
           <TurnUsageDetails usage={usage} t={t} />
@@ -72,8 +77,11 @@ export function TurnUsagePanel({ usage, t }: TurnUsagePanelProps) {
   )
 }
 
-function TurnUsageDetails({ usage, t }: TurnUsagePanelProps) {
-  const { partial, timing } = usage
+function TurnUsageDetails({ usage: report, t }: TurnUsagePanelProps) {
+  const incomplete = 'minimum' in report
+  const usage = incomplete ? report.minimum : report
+  const partial = usage.partial
+  const timing = incomplete ? undefined : usage.timing
   const routes = usage.routes?.map(route => `${route.provider}/${route.model}`).join(', ') ?? ''
   const read = usage.cacheReadTokens ?? partial?.cacheReadTokens
   const write = usage.cacheWriteTokens ?? partial?.cacheWriteTokens
@@ -81,15 +89,21 @@ function TurnUsageDetails({ usage, t }: TurnUsagePanelProps) {
   const input = usage.totalTokens - usage.outputTokens
   // If known buckets already account for all input, the missing ones can only be zero.
   const accounted = input === usage.uncachedInputTokens + (read ?? 0) + (write ?? 0)
-  const cacheHit = read !== undefined && (usage.cacheReadTokens !== undefined || accounted)
+  const cacheHit = !incomplete && read !== undefined && (usage.cacheReadTokens !== undefined || accounted)
     ? formatCacheHitPercent(read, input, 1) : null
   const count = (tokens: number, exact: boolean): string => {
     const value = formatExactCount(tokens, t)
-    return exact ? value : t('message.turnUsage.minimum', { tokens: value })
+    return exact && !incomplete ? value : t('message.turnUsage.minimum', { tokens: value })
   }
 
   return (
     <dl className={dialogCss.details} data-turn-usage-details>
+      {incomplete && (
+        <>
+          <dt>{t('message.turnUsage.coverage')}</dt>
+          <dd>{t('message.turnUsage.attempts', { measured: report.measured, total: report.attempts })}</dd>
+        </>
+      )}
       {routes !== '' && (
         <>
           <dt>{t('message.turnUsage.model')}</dt>
@@ -103,7 +117,7 @@ function TurnUsageDetails({ usage, t }: TurnUsagePanelProps) {
         </>
       )}
       <dt>{t('message.turnUsage.input')}</dt>
-      <dd>{formatExactCount(usage.uncachedInputTokens, t)}</dd>
+      <dd>{count(usage.uncachedInputTokens, true)}</dd>
       {read !== undefined && (
         <>
           <dt>{t('message.turnUsage.cacheRead')}</dt>
@@ -118,7 +132,7 @@ function TurnUsageDetails({ usage, t }: TurnUsagePanelProps) {
       )}
       <dt>{t('message.turnUsage.output')}</dt>
       <dd>
-        {formatExactCount(usage.outputTokens, t)}
+        {count(usage.outputTokens, true)}
         {reasoning !== undefined && (
           <span className={dialogCss.reasoning}>
             {t('message.turnUsage.reasoning', { tokens: count(reasoning, usage.reasoningTokens !== undefined) })}
