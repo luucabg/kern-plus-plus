@@ -137,6 +137,16 @@ function validatePwshArgs(args: PwshToolArgs, advertised: AdvertisedArgs): void 
 /* jscpd:ignore-end */
 
 function pwshDescription(windowsSandbox: boolean): string {
+  if (windowsSandbox && process.env.KERN_DESKTOP === '1') {
+    // Keep platform-specific recovery advice next to the command schema. The system prompt
+    // already explains interrupted commands and the exit markers.
+    return 'Execute a PowerShell command in fresh `pwsh -Command`. Provide `description` before `command` in the arguments. Use `workdir`, Windows paths and `$env:NAME`. `$env:DSH_*` describes the harness. Protect automatic names (`$home` is `$HOME`). '
+      + 'Before moving or deleting, verify the resolved absolute target. Output shows stdout/stderr tails with full paths when saved. Check each native exit immediately. Use `exit $LASTEXITCODE` to preserve its exact code. '
+      + 'File sandbox denial is policy. Stop and do not retry another way. Request approval for the exact command only if needed. Never weaken permissions or relax existing tests. '
+      + 'Read-only uses ConstrainedLanguage. Prefer cmdlets, core types and -f, avoiding non-core .NET calls, COM, reflection and Add-Type. workspace-write uses FullLanguage subject to host policy. '
+      + 'Confined Node spawn, spawnSync and exec with piped stdio can fail with EPERM. Check result.error before interpreting a null status. PowerShell pipelines work. For new probes, inherit or ignore stdio or capture via temporary file descriptors in workspace-write. '
+      + 'If Node supports it and tests may share a process, disclose `node --test --test-isolation=none`. It avoids worker pipes only. Python tempfile may block writes in private directories. For probes use memory or, in workspace-write, a unique disposable project directory. Close handles and verify cleanup.'
+  }
   const base = 'Execute a PowerShell command (`pwsh -Command`) and return its stdout/stderr. '
     + 'Each call runs in a fresh pwsh process; pass `workdir` instead of using `cd`. Paths use native Windows form (`C:\\...`); read environment '
     + 'variables with `$env:NAME`. '
@@ -164,13 +174,6 @@ function pwshDescription(windowsSandbox: boolean): string {
     + 'work and PowerShell\'s own pipelines are unaffected. That EPERM is the documented boundary: '
     + 'do not retry the command another way — escalate the exact command once or restructure it to '
     + 'avoid capturing output.'
-    + (process.env.KERN_DESKTOP === '1'
-      ? ' Before testing, check project requirements. If Node supports it and tests may share a process, '
-        + '`node --test --test-isolation=none` avoids piped workers within the sandbox. Report that choice. '
-        + 'Python tempfile can deny writes in new private directories. For synthetic test data use memory or, '
-        + 'in workspace-write, a unique disposable project directory. Close handles and verify cleanup. '
-        + 'Never weaken permissions to make a test pass.'
-      : '')
 }
 
 /** Resolve a relative per-call override against the Session's current directory. */

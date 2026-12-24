@@ -62,6 +62,8 @@ kind: "package-reference"
 
 ### Windows 特有的沙箱行为
 
+在 Kern++ 桌面端，每次运行原生命令后立即检查 `$LASTEXITCODE`。使用 `exit $LASTEXITCODE` 可[保留原生命令的退出码](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh#-command--c)。后续检查成功可能掩盖先前的失败。在受限的 Node 测试中，`--test-isolation=none` 避免创建测试工作进程，但不会改变显式启动子进程的行为。若 `spawnSync` 的状态为 null，应检查 `result.error`。在 `workspace-write` 模式下新增探测时，可使用[文件描述符](https://nodejs.org/api/child_process.html#optionsstdio)捕获输出，无需管道。保留现有测试，关闭句柄并清理临时文件。
+
 在 Windows 上使用 Kern++ 时，即使最后一条 PowerShell 语句成功，`workspace-write` 命令仍可能在 Python `tempfile` 清理期间报告访问错误。此时工具会提示先检查最早的异常，并建议在新增的单文件探测中使用 `tempfile.mkstemp()`。仅更换私有临时目录的父目录仍可能出现相同的访问错误。工具会保留标准错误输出和实际退出状态，绝不会根据回溯自动重试命令或授予权限。
 
 在沙箱执行器下，被拒绝的命令会报告 `[sandbox: file access denied under <mode> mode]`，并适用相同的单次升权路径：用 `sandbox_permissions` 加一句 `justification`，经用户审批后重试完全相同的命令一次。理由字段提示模型使用用户当前提问的语言。工具还会在其描述中教授两条 Windows 受限令牌约定：只读 pwsh 运行在 ConstrainedLanguage 中（`.NET` 静态调用、`Add-Type`、COM 与反射会以 "only core types" 错误失败）；两种受限模式下程序都无法打开命名管道，因此通过管道 stdio 捕获另一程序输出的命令会以 EPERM 失败——请升权该确切命令一次，或重构命令以避免捕获输出。
